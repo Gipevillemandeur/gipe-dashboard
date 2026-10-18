@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireOfficePermission } from '@/lib/office-auth'
 import { getGoogleAccessToken } from '@/lib/google-drive'
 import { trashDriveFile } from '@/lib/receipts'
+import { helloAssoConfigured } from '@/lib/helloasso'
 
 /*
  * TRÉSORERIE
@@ -22,15 +23,18 @@ import { trashDriveFile } from '@/lib/receipts'
  */
 
 type Admin = ReturnType<typeof createAdminClient>
-type Account = 'bank' | 'cash' | 'cheques'
+type Account = 'bank' | 'cash' | 'cheques' | 'helloasso'
 type TxType = 'income' | 'expense' | 'transfer'
 
-const ACCOUNTS: Account[] = ['bank', 'cash', 'cheques']
+const ACCOUNTS: Account[] = ['bank', 'cash', 'cheques', 'helloasso']
 const ACCOUNT_LABELS: Record<Account, string> = {
   bank: 'banque',
   cash: 'caisse',
   cheques: 'chèques à remettre',
+  helloasso: 'HelloAsso à recevoir',
 }
+// Comptes « en attente » : l'argent n'est pas encore sur le compte bancaire.
+const PENDING: Account[] = ['cheques', 'helloasso']
 const PAYMENT_METHODS = ['cheque', 'cash', 'transfer', 'online', 'other']
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
@@ -159,15 +163,15 @@ function buildFields(body: any, current?: any) {
   const account = pick('account', current?.account)
   if (!isAccount(account)) return { error: 'Choisis le compte : banque ou caisse.' }
 
-  if (account === 'cheques' && type !== 'income') {
-    return { error: 'Seule une recette peut aller dans « chèques à remettre ».' }
+  if (PENDING.includes(account) && type !== 'income') {
+    return { error: `Seule une recette peut aller dans « ${ACCOUNT_LABELS[account]} ».` }
   }
 
   const note = String(pick('note', current?.note) || '').trim() || null
 
   if (type === 'transfer') {
     const transferTo = pick('transferTo', current?.transfer_to)
-    if (account === 'cheques' || !isAccount(transferTo) || transferTo === 'cheques' || transferTo === account) {
+    if (PENDING.includes(account) || !isAccount(transferTo) || PENDING.includes(transferTo) || transferTo === account) {
       return { error: 'Un mouvement va de la caisse vers la banque, ou de la banque vers la caisse.' }
     }
 
@@ -212,13 +216,13 @@ function buildFields(body: any, current?: any) {
       label,
       payment_method: paymentMethod,
       note,
-      // Toujours en attente tant qu'il est dans « chèques à remettre ».
-      ...(account === 'cheques' ? { deposited_at: null } : {}),
+      // Toujours en attente tant qu'il est dans « chèques à remettre » / « HelloAsso à recevoir ».
+      ...(PENDING.includes(account) ? { deposited_at: null } : {}),
     },
   }
 }
 
-function toClient(row: any) {
+function toClient(row: any, payouts?: Map<string, { date: string; id: number | null }>) {
   return {
     id: row.id,
     date: row.transaction_date,
@@ -234,6 +238,9 @@ function toClient(row: any) {
     createdAt: row.created_at,
     // Recette créée automatiquement par une adhésion
     fromMembership: Boolean(row.membership_id),
+    // Versement HelloAsso connu (date à laquelle HelloAsso a versé l'argent)
+    helloassoPayout:
+      payouts?.get(row.membership_id ? `m:${row.membership_id}` : `t:${row.id}`) || null,
     receipt: row.receipt_file_id
       ? { fileId: row.receipt_file_id, name: row.receipt_file_name || 'Justificatif', url: row.receipt_url || null }
       : null,
@@ -271,7 +278,22 @@ export async function GET() {
 
     const rows = data || []
 
+    // Dates de versement HelloAsso (mémoire de l'import ; absente avant le SQL).
+    const payouts = new Map<string, { date: string; id: number | null }>()
+    const { data: haRows } = await admin
+      .from('gipe_helloasso_items')
+      .select('membership_id, transaction_id, cash_out_date, cash_out_id')
+      .eq('school_year_id', year.id)
+      .not('cash_out_date', 'is', null)
+
+    for (const ha of (haRows || []) as any[]) {
+      const value = { date: ha.cash_out_date, id: ha.cash_out_id === null ? null : Number(ha.cash_out_id) }
+      if (ha.membership_id) payouts.set(`m:${ha.membership_id}`, value)
+      if (ha.transaction_id) payouts.set(`t:${ha.transaction_id}`, value)
+    }
+
     return NextResponse.json({
+      helloasso: helloAssoConfigured(),
       schoolYear: year.label,
       initialBalances: {
         bank: Number(year.initial_balance || 0),
@@ -279,7 +301,7 @@ export async function GET() {
       },
       // false tant que migration_tresorerie_v3.sql n'a pas été lancé
       ready: 'initial_cash_balance' in year,
-      transactions: rows.map(toClient),
+      transactions: rows.map((row) => toClient(row, payouts)),
     })
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'Erreur de chargement.', 500)
@@ -345,14 +367,19 @@ export async function PUT(request: Request) {
     if (!body) return fail('Données invalides.')
 
     /*
-     * Remise de chèques en banque : { action: 'deposit', ids, depositDate }
+     * Remise de chèques en banque, ou versement HelloAsso reçu :
+     * { action: 'deposit', ids, depositDate, account?: 'cheques' | 'helloasso' }
      */
     if (body.action === 'deposit') {
       const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter(Boolean)
       const depositDate = String(body.depositDate || '')
+      const from: Account = body.account === 'helloasso' ? 'helloasso' : 'cheques'
+      const isHelloAsso = from === 'helloasso'
 
-      if (ids.length === 0) return fail('Coche au moins un chèque.')
-      if (!DATE_PATTERN.test(depositDate)) return fail('La date de remise est invalide.')
+      if (ids.length === 0) return fail(isHelloAsso ? 'Coche au moins un paiement.' : 'Coche au moins un chèque.')
+      if (!DATE_PATTERN.test(depositDate)) {
+        return fail(isHelloAsso ? 'La date du versement est invalide.' : 'La date de remise est invalide.')
+      }
 
       const year = await activeYear(admin)
       if (!year) return fail("Aucune année scolaire active n'est définie.", 409)
@@ -361,11 +388,13 @@ export async function PUT(request: Request) {
         .from('gipe_transactions')
         .select('id,amount')
         .eq('school_year_id', year.id)
-        .eq('account', 'cheques')
+        .eq('account', from)
         .in('id', ids)
 
       if (pendingError) return fail(pendingError.message, 500)
-      if (!pending || pending.length === 0) return fail('Ces chèques ont déjà été remis.', 409)
+      if (!pending || pending.length === 0) {
+        return fail(isHelloAsso ? 'Ces paiements sont déjà marqués « versés ».' : 'Ces chèques ont déjà été remis.', 409)
+      }
 
       const { error } = await admin
         .from('gipe_transactions')
@@ -378,7 +407,9 @@ export async function PUT(request: Request) {
 
       await logActivity(
         'Trésorerie',
-        `a remis ${pending.length} chèque${pending.length > 1 ? 's' : ''} en banque (${euros(total)})`
+        isHelloAsso
+          ? `a indiqué un versement HelloAsso reçu : ${pending.length} paiement${pending.length > 1 ? 's' : ''} (${euros(total)})`
+          : `a remis ${pending.length} chèque${pending.length > 1 ? 's' : ''} en banque (${euros(total)})`
       )
 
       return NextResponse.json({ ok: true, count: pending.length, total })
@@ -394,23 +425,30 @@ export async function PUT(request: Request) {
 
       const { data: row, error: rowError } = await admin
         .from('gipe_transactions')
-        .select('id,label,deposited_at,school_year_id')
+        .select('id,label,deposited_at,school_year_id,payment_method')
         .eq('id', id)
         .maybeSingle()
 
       if (rowError) return fail(rowError.message, 500)
       if (!row || row.school_year_id !== year.id || !row.deposited_at) {
-        return fail('Ce chèque n’a pas de remise à annuler.', 409)
+        return fail('Cette opération n’a pas de remise à annuler.', 409)
       }
+
+      const backTo: Account = row.payment_method === 'online' ? 'helloasso' : 'cheques'
 
       const { error } = await admin
         .from('gipe_transactions')
-        .update({ account: 'cheques', deposited_at: null, updated_at: new Date().toISOString() })
+        .update({ account: backTo, deposited_at: null, updated_at: new Date().toISOString() })
         .eq('id', id)
 
       if (error) return fail(`Annulation impossible : ${error.message}`, 500)
 
-      await logActivity('Trésorerie', `a annulé la remise en banque du chèque ${quote(row.label)}`)
+      await logActivity(
+        'Trésorerie',
+        backTo === 'helloasso'
+          ? `a annulé le versement HelloAsso de ${quote(row.label)}`
+          : `a annulé la remise en banque du chèque ${quote(row.label)}`
+      )
 
       return NextResponse.json({ ok: true })
     }

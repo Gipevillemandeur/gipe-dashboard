@@ -1,6 +1,8 @@
 'use client';
 
 import ReadOnlyBadge from '@/components/ReadOnlyBadge';
+import HelloAssoImport from '@/components/HelloAssoImport';
+import HelloAssoPending from '@/components/HelloAssoPending';
 import { useCanEdit } from '@/lib/use-access';
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -11,6 +13,7 @@ import {
   Building2,
   CheckCircle2,
   Clock3,
+  HeartHandshake,
   Undo2,
   CreditCard,
   FileCheck2,
@@ -23,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 
-type Account = 'bank' | 'cash' | 'cheques';
+type Account = 'bank' | 'cash' | 'cheques' | 'helloasso';
 type TxType = 'income' | 'expense' | 'transfer';
 type View = 'all' | Account;
 
@@ -43,6 +46,8 @@ type Transaction = {
   // recette créée automatiquement par une adhésion
   fromMembership?: boolean;
   receipt: { fileId: string; name: string; url: string | null } | null;
+  // date à laquelle HelloAsso a versé l'argent (si connue)
+  helloassoPayout?: { date: string; id: number | null } | null;
 };
 
 type FormState = {
@@ -82,6 +87,7 @@ const ACCOUNT_NAMES: Record<Account, string> = {
   bank: 'Banque',
   cash: 'Caisse',
   cheques: 'Chèques à remettre',
+  helloasso: 'HelloAsso à recevoir',
 };
 
 // Date du jour en heure locale (et non en heure UTC).
@@ -175,6 +181,7 @@ export default function TresoreriePage() {
     bank: 0,
     cash: 0,
     cheques: 0,
+    helloasso: 0,
   });
   const [selectedCheques, setSelectedCheques] = useState<Set<string>>(new Set());
   const [depositDate, setDepositDate] = useState(today());
@@ -187,6 +194,8 @@ export default function TresoreriePage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [showHelloAsso, setShowHelloAsso] = useState(false);
+  const [helloassoEnabled, setHelloassoEnabled] = useState(false);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<View>('all');
   const [showForm, setShowForm] = useState(false);
@@ -218,8 +227,10 @@ export default function TresoreriePage() {
         bank: Number(data.initialBalances?.bank || 0),
         cash: Number(data.initialBalances?.cash || 0),
         cheques: 0,
+        helloasso: 0,
       });
       setReady(data.ready !== false);
+      setHelloassoEnabled(Boolean(data.helloasso));
       setTransactions(data.transactions || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Impossible de charger la trésorerie.');
@@ -244,6 +255,7 @@ export default function TresoreriePage() {
     const bank = initialBalances.bank + transactions.reduce((sum, item) => sum + effectOn(item, 'bank'), 0);
     const cash = initialBalances.cash + transactions.reduce((sum, item) => sum + effectOn(item, 'cash'), 0);
     const cheques = transactions.reduce((sum, item) => sum + effectOn(item, 'cheques'), 0);
+    const helloasso = transactions.reduce((sum, item) => sum + effectOn(item, 'helloasso'), 0);
 
     return {
       income: round2(income),
@@ -252,7 +264,9 @@ export default function TresoreriePage() {
       cash: round2(cash),
       cheques: round2(cheques),
       chequesCount: transactions.filter((item) => item.account === 'cheques').length,
-      balance: round2(bank + cash + cheques),
+      helloasso: round2(helloasso),
+      helloassoCount: transactions.filter((item) => item.account === 'helloasso').length,
+      balance: round2(bank + cash + cheques + helloasso),
       initial: round2(initialBalances.bank + initialBalances.cash),
     };
   }, [transactions, initialBalances]);
@@ -398,7 +412,8 @@ export default function TresoreriePage() {
   const deposits = useMemo(() => {
     const groups = new Map<string, Transaction[]>();
     for (const item of transactions) {
-      if (!item.depositedAt) continue;
+      // Remises de chèques seulement (les versements HelloAsso ont leur onglet).
+      if (!item.depositedAt || item.paymentMethod === 'online') continue;
       groups.set(item.depositedAt, [...(groups.get(item.depositedAt) || []), item]);
     }
     return [...groups.entries()]
@@ -481,8 +496,9 @@ export default function TresoreriePage() {
   function accountFor(type: FormState['type'], method: string, fallback: FormState['account']) {
     if (method === 'cash') return 'cash';
     if (method === 'cheque') return type === 'income' ? 'cheques' : 'bank';
+    if (method === 'online') return type === 'income' ? 'helloasso' : 'bank';
     if (method) return 'bank';
-    return fallback === 'cheques' && type !== 'income' ? '' : fallback;
+    return (fallback === 'cheques' || fallback === 'helloasso') && type !== 'income' ? '' : fallback;
   }
 
   function setPaymentMethod(value: string) {
@@ -517,7 +533,7 @@ export default function TresoreriePage() {
       const data = await readJson(response);
       if (!response.ok) throw new Error(data.error || 'Impossible d’enregistrer les soldes de départ.');
 
-      setInitialBalances({ bank: data.initialBalances.bank, cash: data.initialBalances.cash, cheques: 0 });
+      setInitialBalances({ bank: data.initialBalances.bank, cash: data.initialBalances.cash, cheques: 0, helloasso: 0 });
       setSavingInitialBalance(false);
       closeInitialBalanceForm();
     } catch (err) {
@@ -746,12 +762,23 @@ export default function TresoreriePage() {
       );
     }
 
+    if (item.account === 'helloasso') {
+      return (
+        <span className="tresorerie-account tresorerie-account-cheques">
+          <HeartHandshake size={12} />
+          HelloAsso à recevoir
+        </span>
+      );
+    }
+
     return (
       <span className={`tresorerie-account tresorerie-account-${item.account}`}>
         {item.account === 'cash' ? <Banknote size={12} /> : <Building2 size={12} />}
         {ACCOUNT_NAMES[item.account]}
         {item.depositedAt && (
-          <small className="tresorerie-deposited">remis le {formatDate(item.depositedAt)}</small>
+          <small className="tresorerie-deposited">
+            {item.paymentMethod === 'online' ? 'versé le' : 'remis le'} {formatDate(item.depositedAt)}
+          </small>
         )}
       </span>
     );
@@ -892,15 +919,40 @@ export default function TresoreriePage() {
 
         <div className="topbar-right">
           {canEdit ? (
-            <button type="button" className="btn btn-primary" onClick={openNew}>
-              <Plus size={14} />
-              Ajouter une opération
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn tresorerie-helloasso-button"
+                onClick={() => setShowHelloAsso(true)}
+                title="Importer les paiements HelloAsso et mettre à jour les versements"
+              >
+                <HeartHandshake size={14} />
+                HelloAsso
+              </button>
+              <button type="button" className="btn btn-primary" onClick={openNew}>
+                <Plus size={14} />
+                Ajouter une opération
+              </button>
+            </>
           ) : (
             readOnly && <ReadOnlyBadge />
           )}
         </div>
       </div>
+
+      {showHelloAsso && (
+        <HelloAssoImport
+          onClose={() => {
+            setShowHelloAsso(false);
+            void load();
+          }}
+          onDone={(message) => {
+            setNotice(message);
+            setError('');
+            void load();
+          }}
+        />
+      )}
 
       <input
         ref={fileInputRef}
@@ -976,6 +1028,7 @@ export default function TresoreriePage() {
                 Caisse {formatMoney(totals.cash)}
               </span>
               {totals.cheques > 0 && <span>Chèques à remettre {formatMoney(totals.cheques)}</span>}
+              {totals.helloasso > 0 && <span>HelloAsso à recevoir {formatMoney(totals.helloasso)}</span>}
             </div>
           </div>
         </div>
@@ -1008,6 +1061,19 @@ export default function TresoreriePage() {
               {totals.chequesCount}
             </span>
           </button>
+          {(helloassoEnabled || totals.helloassoCount > 0 || view === 'helloasso') && (
+            <button
+              type="button"
+              className={view === 'helloasso' ? 'active' : ''}
+              onClick={() => setView('helloasso')}
+            >
+              <HeartHandshake size={15} />
+              HelloAsso à recevoir
+              <span className={`tresorerie-tab-amount ${totals.helloassoCount > 0 ? 'tresorerie-tab-alert' : ''}`}>
+                {totals.helloassoCount}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="section-head tresorerie-section-head">
@@ -1019,11 +1085,15 @@ export default function TresoreriePage() {
                   ? 'Compte bancaire'
                   : view === 'cash'
                     ? 'Journal de caisse'
-                    : 'Chèques à remettre'}
+                    : view === 'helloasso'
+                      ? 'HelloAsso à recevoir'
+                      : 'Chèques à remettre'}
             </h2>
             <p className="section-sub">
               {view === 'cheques'
                 ? 'Les chèques reçus comptent sur le compte bancaire seulement une fois remis.'
+                : view === 'helloasso'
+                  ? 'Les paiements HelloAsso comptent sur le compte bancaire seulement une fois versés par HelloAsso.'
                 : `${shownCount} opération${shownCount > 1 ? 's' : ''} affichée${shownCount > 1 ? 's' : ''}`}
               {(view === 'bank' || view === 'cash') &&
                 ' · du plus ancien au plus récent, avec le solde après chaque ligne'}
@@ -1042,6 +1112,23 @@ export default function TresoreriePage() {
 
         {loading ? (
           <p className="kicker">Chargement de la trésorerie…</p>
+        ) : view === 'helloasso' ? (
+          <HelloAssoPending
+            transactions={transactions}
+            canEdit={canEdit}
+            ready={ready}
+            search={search}
+            onChanged={load}
+            onMessage={(text, ok) => {
+              if (ok) {
+                setNotice(text);
+                setError('');
+              } else {
+                setError(text);
+                setNotice('');
+              }
+            }}
+          />
         ) : view === 'cheques' ? (
           <div className="tresorerie-cheques">
             {pendingCheques.length === 0 ? (
@@ -1533,7 +1620,7 @@ export default function TresoreriePage() {
                         Compte <span className="tresorerie-required">*</span>
                       </label>
                       <div
-                        className={`tresorerie-type-buttons ${form.type === 'income' ? 'tresorerie-type-buttons-3' : ''}`}
+                        className={`tresorerie-type-buttons ${form.type === 'income' ? 'tresorerie-type-buttons-4' : ''}`}
                       >
                         <button
                           type="button"
@@ -1564,10 +1651,21 @@ export default function TresoreriePage() {
                             Chèque à remettre
                           </button>
                         )}
+                        {form.type === 'income' && (
+                          <button
+                            type="button"
+                            className={form.account === 'helloasso' ? 'btn btn-primary' : 'btn'}
+                            onClick={() => setForm((current) => ({ ...current, account: 'helloasso' }))}
+                            aria-pressed={form.account === 'helloasso'}
+                          >
+                            <HeartHandshake size={14} />
+                            HelloAsso à recevoir
+                          </button>
+                        )}
                       </div>
                       <p className="tresorerie-help">
                         Choisi automatiquement selon le mode de paiement (espèces → caisse, chèque reçu → chèques à
-                        remettre), modifiable.
+                        remettre, paiement en ligne → HelloAsso à recevoir), modifiable.
                       </p>
                     </div>
 
@@ -2020,6 +2118,16 @@ export default function TresoreriePage() {
 
         .tresorerie-type-buttons-3 {
           grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        }
+
+        .tresorerie-type-buttons-4 {
+          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        }
+
+        .tresorerie-helloasso-button {
+          color: #6c3fc5 !important;
+          border-color: #ddd0f5 !important;
+          background: #f7f3ff !important;
         }
 
         .tresorerie-help {

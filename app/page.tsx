@@ -240,6 +240,12 @@ export default async function DashboardPage() {
                   {new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(snapshot.treasury.cheques)}
                 </>
               )}
+              {snapshot.treasury.helloasso > 0 && (
+                <>
+                  {' · '}HelloAsso à recevoir{' '}
+                  {new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(snapshot.treasury.helloasso)}
+                </>
+              )}
             </div>
 
           </div>

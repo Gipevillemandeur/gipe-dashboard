@@ -72,6 +72,8 @@ export type AnnualReport = {
     cash: { initial: number; final: number };
     // Chèques reçus pas encore remis en banque
     cheques: { initial: number; final: number };
+    // Paiements HelloAsso pas encore versés sur le compte
+    helloasso: { initial: number; final: number };
   };
   financialByCategory: CategoryTotal[];
   incomeDetails: CategoryDetail[];
@@ -106,7 +108,7 @@ export type TransactionRow = {
   amount: number;
   paymentMethod: string;
   note: string;
-  account: 'bank' | 'cash' | 'cheques';
+  account: 'bank' | 'cash' | 'cheques' | 'helloasso';
   transferTo: 'bank' | 'cash' | null;
   hasReceipt: boolean;
   depositedAt: string | null;
@@ -297,9 +299,9 @@ export async function buildAnnualReport(
   let totalDepenses = 0;
 
   // Mouvements de chaque compte (banque / caisse).
-  const flows = { bank: 0, cash: 0, cheques: 0 };
-  const accountOf = (value: unknown): 'bank' | 'cash' | 'cheques' =>
-    value === 'cash' ? 'cash' : value === 'cheques' ? 'cheques' : 'bank';
+  const flows = { bank: 0, cash: 0, cheques: 0, helloasso: 0 };
+  const accountOf = (value: unknown): 'bank' | 'cash' | 'cheques' | 'helloasso' =>
+    value === 'cash' ? 'cash' : value === 'cheques' ? 'cheques' : value === 'helloasso' ? 'helloasso' : 'bank';
 
   for (const transaction of transactionsResult.data || []) {
     const amount = Number(transaction.amount || 0);
@@ -456,6 +458,7 @@ export async function buildAnnualReport(
       bank: { initial: initialBank, final: round2(initialBank + flows.bank) },
       cash: { initial: initialCash, final: round2(initialCash + flows.cash) },
       cheques: { initial: 0, final: round2(flows.cheques) },
+      helloasso: { initial: 0, final: round2(flows.helloasso) },
     },
     financialByCategory,
     incomeDetails,
@@ -572,7 +575,8 @@ export async function loadTransactionRows(
     amount: round2(Number(t.amount || 0)),
     paymentMethod: t.payment_method || '',
     note: t.note || '',
-    account: t.account === 'cash' ? 'cash' : t.account === 'cheques' ? 'cheques' : 'bank',
+    account:
+      t.account === 'cash' ? 'cash' : t.account === 'cheques' ? 'cheques' : t.account === 'helloasso' ? 'helloasso' : 'bank',
     depositedAt: t.deposited_at || null,
     transferTo: t.transfer_to === 'cash' ? 'cash' : t.transfer_to === 'bank' ? 'bank' : null,
     hasReceipt: Boolean(t.receipt_file_id),

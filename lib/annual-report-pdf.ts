@@ -204,7 +204,7 @@ export async function buildAnnualReportPdf(report: AnnualReport) {
   ]);
 
   builder.paragraph(
-    `${report.isClosed ? 'Solde final' : 'Solde actuel'} : ${euro(report.accounts.bank.final)} en banque et ${euro(report.accounts.cash.final)} en caisse${report.accounts.cheques.final ? `, plus ${euro(report.accounts.cheques.final)} de chèques à remettre` : ''}.`,
+    `${report.isClosed ? 'Solde final' : 'Solde actuel'} : ${euro(report.accounts.bank.final)} en banque et ${euro(report.accounts.cash.final)} en caisse${report.accounts.cheques.final ? `, plus ${euro(report.accounts.cheques.final)} de chèques à remettre` : ''}${report.accounts.helloasso?.final ? `, plus ${euro(report.accounts.helloasso.final)} HelloAsso à recevoir` : ''}.`,
     { color: COLORS.grey }
   );
 

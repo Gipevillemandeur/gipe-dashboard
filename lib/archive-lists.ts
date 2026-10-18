@@ -217,6 +217,9 @@ export async function buildTreasuryPdf(
       ...(report.accounts.cheques.final
         ? [['Chèques à remettre', '-', euro(report.accounts.cheques.final)]]
         : []),
+      ...(report.accounts.helloasso?.final
+        ? [['HelloAsso à recevoir', '-', euro(report.accounts.helloasso.final)]]
+        : []),
       ['Total', euro(report.initialBalance), euro(report.solde)],
     ],
     { boldLastRow: true }
@@ -244,7 +247,12 @@ export async function buildTreasuryPdf(
 }
 
 
-const ACCOUNT_NAMES = { bank: 'Banque', cash: 'Caisse', cheques: 'Chèques à remettre' } as const;
+const ACCOUNT_NAMES = {
+  bank: 'Banque',
+  cash: 'Caisse',
+  cheques: 'Chèques à remettre',
+  helloasso: 'HelloAsso à recevoir',
+} as const;
 
 function txKind(t: TransactionRow) {
   if (t.type === 'transfer') return 'Mouvement';
@@ -316,7 +324,9 @@ export function buildTreasuryXlsx(
         ['', 'Solde de départ', null, null, report.accounts.bank.initial],
         ...accountJournal(rows, 'bank', report.accounts.bank.initial).map(({ t, delta, balance }) => [
           dateFr(t.depositedAt || t.date),
-          t.depositedAt ? `${t.label} (chèque remis le ${dateFr(t.depositedAt)})` : t.label,
+          t.depositedAt
+            ? `${t.label} (${t.paymentMethod === 'online' ? 'versé par HelloAsso' : 'chèque remis'} le ${dateFr(t.depositedAt)})`
+            : t.label,
           delta > 0 ? delta : null,
           delta < 0 ? -delta : null,
           balance,
@@ -349,6 +359,7 @@ export function buildTreasuryXlsx(
         ['  dont banque', report.accounts.bank.final, null],
         ['  dont caisse', report.accounts.cash.final, null],
         ['  dont chèques à remettre', report.accounts.cheques.final, null],
+        ['  dont HelloAsso à recevoir', report.accounts.helloasso?.final || 0, null],
         [null, null, null],
         ['Catégorie', 'Recettes', 'Dépenses'],
         ...report.financialByCategory.map((c) => [

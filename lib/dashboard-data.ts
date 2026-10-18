@@ -64,7 +64,7 @@ export type DashboardSnapshot = {
   upcomingEvents: UpcomingEvent[];
   recentActivity: RecentActivity[];
   // Solde actuel, visible par tout le bureau (lecture seule)
-  treasury: { total: number; bank: number; cash: number; cheques: number } | null;
+  treasury: { total: number; bank: number; cash: number; cheques: number; helloasso: number } | null;
 };
 
 function failure(error: string, role = '', schoolYear = ''): DashboardSnapshot {
@@ -189,13 +189,14 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
         bank: Number((activeYear as any).initial_balance || 0),
         cash: Number((activeYear as any).initial_cash_balance || 0),
         cheques: 0,
+        helloasso: 0,
       };
 
       for (const t of ((treasuryResult as any).data || []) as any[]) {
         const amount = Number(t.amount || 0);
         if (!Number.isFinite(amount)) continue;
-        const account: 'bank' | 'cash' | 'cheques' =
-          t.account === 'cash' ? 'cash' : t.account === 'cheques' ? 'cheques' : 'bank';
+        const account: 'bank' | 'cash' | 'cheques' | 'helloasso' =
+          t.account === 'cash' ? 'cash' : t.account === 'cheques' ? 'cheques' : t.account === 'helloasso' ? 'helloasso' : 'bank';
 
         if (t.transaction_type === 'transfer') {
           balances[account] -= amount;
@@ -212,7 +213,8 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
         bank: round(balances.bank),
         cash: round(balances.cash),
         cheques: round(balances.cheques),
-        total: round(balances.bank + balances.cash + balances.cheques),
+        helloasso: round(balances.helloasso),
+        total: round(balances.bank + balances.cash + balances.cheques + balances.helloasso),
       };
     }
 

@@ -138,7 +138,7 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
     presidentOnly: false,
     body: `## Deux comptes : la banque et la caisse
 - Chaque opération est rattachée au **compte bancaire** ou à la **caisse** (les espèces).
-- Le compte se choisit tout seul selon le mode de paiement (espèces → caisse, chèque reçu → chèques à remettre), et reste modifiable.
+- Le compte se choisit tout seul selon le mode de paiement (espèces → caisse, chèque reçu → chèques à remettre, paiement en ligne → HelloAsso à recevoir), et reste modifiable.
 - En haut de la page : les **soldes de départ**, les recettes, les dépenses et le **solde actuel**, avec le détail banque / caisse.
 - Trois onglets : **Toutes les opérations**, **Compte bancaire** et **Journal de caisse**. Les deux derniers montrent le solde après chaque ligne, comme un relevé.
 
@@ -155,6 +155,23 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 
 ! L’année ne peut pas être clôturée tant qu’il reste des chèques à remettre.
 
+## HelloAsso
+- Le bouton **HelloAsso** (en haut de la Trésorerie) lit les paiements faits sur HelloAsso et les classe :
+  - **Nouveaux** : l’adhésion est créée dans Adhérents (parent, enfants, classes, conseils) et la cotisation arrive en trésorerie ;
+  - **Déjà saisis** : la famille est déjà dans le dashboard, le paiement y est simplement **relié** (aucun doublon) ;
+  - **À vérifier** : classe non reconnue, famille déjà payée par chèque, recette saisie à la main… Choisir quoi faire ; sans choix, la ligne revient au prochain import.
+- Rien n’est enregistré avant **« Importer »**, et chaque paiement HelloAsso n’est importé **qu’une seule fois**, même si on clique chaque semaine.
+- Un **don** ou un billet HelloAsso devient une simple recette.
+
+## HelloAsso à recevoir
+- Comme les chèques : un paiement HelloAsso n’est sur le compte bancaire qu’une fois **versé par HelloAsso** (quelques jours plus tard).
+- Onglet **HelloAsso à recevoir** : quand HelloAsso a déjà versé l’argent, le dashboard le dit (« HelloAsso a versé l’argent le … ») ; vérifier sur le relevé puis cliquer **« Versement reçu »**.
+- Pour les autres : les cocher, indiquer la date du virement HelloAsso, puis **« Versement reçu »**.
+
+! L’année ne peut pas être clôturée tant qu’il reste des paiements HelloAsso à recevoir.
+
+! Ne jamais saisir en recette le **virement groupé** de HelloAsso : les paiements sont déjà comptés un par un. Cliquer seulement « Versement reçu ».
+
 ## Les justificatifs
 - Le **trombone 📎** sur la ligne d’une opération permet de joindre la photo du ticket ou la facture (PDF ou photo, 30 Mo maximum).
 - Le fichier est rangé directement dans le Google Drive : **Justificatifs → année**, avec un nom clair (date – type – libellé – montant). Il ne prend aucune place dans Supabase.
@@ -164,8 +181,6 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 ## Fin d’année
 - Le solde de la banque et celui de la caisse deviennent les **soldes de départ** de l’année suivante.
 - Le bilan et l’Excel indiquent la répartition banque / caisse ; l’Excel contient aussi le journal de chaque compte.
-
-! Le virement groupé que HelloAsso verse sur le compte ne doit pas être saisi en recette si les adhésions en ligne sont déjà enregistrées dans Adhérents : elles seraient comptées deux fois.
 
 > Astuce : saisir les opérations au fil de l’eau, avec le relevé bancaire et le journal de caisse à côté.`,
   },
@@ -350,6 +365,7 @@ Ne jamais les montrer ni les copier dans un document partagé :
 - RESEND_API_KEY, CONSEILS_FROM_EMAIL, CONSEILS_ALLOWED_ORIGIN : app des conseils.
 - CRON_SECRET : nettoyage automatique de l’agenda chaque nuit.
 - FACEBOOK_APP_ID, FACEBOOK_APP_SECRET (et FACEBOOK_CONFIG_ID si l’application en a une) : publication sur la Page Facebook.
+- HELLOASSO_CLIENT_ID, HELLOASSO_CLIENT_SECRET : import des paiements HelloAsso (HelloAsso → Intégrations et API). HELLOASSO_ORGANIZATION_SLUG seulement si l’adresse HelloAsso de l’association change.
 
 ## Facebook
 - L’**application Meta** « GIPE Dashboard » se gère sur **developers.facebook.com** (compte Facebook du Président).
@@ -382,6 +398,7 @@ Ne jamais les montrer ni les copier dans un document partagé :
 - **Supabase** (base de données) : propriétaire actuel : à compléter.
 - **Resend** (envoi d’e-mails) : propriétaire actuel : à compléter.
 - **Page Facebook** et **application Meta** (developers.facebook.com) : administrateurs actuels : à compléter.
+- **HelloAsso** (adhésions en ligne) : comptes administrateurs : à compléter.
 - **Nom de domaine gipevillemandeur.com** : chez quel hébergeur, date de renouvellement : à compléter.
 - **Boîte e-mail contact@gipevillemandeur.com** : à compléter.
 
