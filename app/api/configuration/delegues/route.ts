@@ -297,6 +297,20 @@ export async function POST(request: Request) {
       survey = data as any
     }
 
+    // Résultats de tout le collège (toutes les classes), pour comparer.
+    let college = null
+    if (survey) {
+      const { data: allRows, error } = await admin
+        .from('gipe_survey_responses')
+        .select('student_name, answers, created_at')
+        .eq('survey_id', survey.id)
+      if (error) throw new Error(error.message)
+      college = buildSynthesis(
+        survey.questions || [],
+        ((allRows || []) as any[]).map((r) => ({ studentName: null, answers: r.answers || {}, createdAt: r.created_at }))
+      )
+    }
+
     // Préparation des e-mails, classe par classe.
     type Planned = { classId: string; className: string; to: string[]; responses: number; emails: { to: string; subject: string; html: string; text: string }[] }
     const planned: Planned[] = []
@@ -338,6 +352,7 @@ export async function POST(request: Request) {
             code: String(cls.access_code || '').trim() || null,
             appUrl: APP_URL,
             synthesis,
+            college,
             schoolYear: year.label,
           }),
         })),

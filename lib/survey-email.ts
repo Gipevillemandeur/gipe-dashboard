@@ -12,6 +12,8 @@ export function conseilEmail(input: {
   code: string | null
   appUrl: string
   synthesis: Synthesis | null
+  // Toutes les classes ensemble, pour comparer (null = pas de comparaison)
+  college?: Synthesis | null
   schoolYear: string
 }) {
   const s = input.synthesis
@@ -49,22 +51,42 @@ export function conseilEmail(input: {
     )
     textParts.push(`QUESTIONNAIRE DES PARENTS — ${input.surveyTitle || ''} — ${s.count} réponse(s)`, '')
 
+    // Comparaison avec tout le collège : seulement si d'autres classes ont répondu.
+    const college = input.college && input.college.count > s.count ? input.college : null
+    if (college) {
+      htmlParts.push(
+        `<p style="margin:0 0 10px;color:#756a67;font-size:13px;">Entre parenthèses, en gris : le résultat de <strong>tout le collège</strong> (${college.count} réponses), pour comparer.</p>`
+      )
+      textParts.push(`Entre parenthèses : le résultat de tout le collège (${college.count} réponses), pour comparer.`, '')
+    }
+
     for (const choice of s.choices) {
+      const all = college?.choices.find((c) => c.label === choice.label)
+      const collegePercent = (label: string) => all?.options.find((o) => o.label === label)?.percent
       htmlParts.push(`<p style="margin:14px 0 6px;font-weight:bold;">${h(choice.label)}</p>`)
       htmlParts.push(
         `<table style="width:100%;border-collapse:collapse;font-size:14px;">${choice.options
-          .map(
-            (o) => `<tr>
+          .map((o) => {
+            const ref = collegePercent(o.label)
+            return `<tr>
               <td style="padding:3px 0;width:auto;">${h(o.label)}</td>
               <td style="padding:3px 0 3px 10px;width:150px;">
                 <div style="background:#f3ede6;border-radius:4px;height:10px;"><div style="background:#8f211c;border-radius:4px;height:10px;width:${o.percent}%;"></div></div>
               </td>
               <td style="padding:3px 0 3px 10px;width:90px;text-align:right;white-space:nowrap;"><strong>${o.percent} %</strong> (${o.count})</td>
+              ${ref === undefined ? '' : `<td style="padding:3px 0 3px 10px;width:100px;text-align:right;white-space:nowrap;color:#8a7f7c;font-size:13px;">(collège : ${ref} %)</td>`}
             </tr>`
-          )
+          })
           .join('')}</table>`
       )
-      textParts.push(choice.label, ...choice.options.map((o) => `  - ${o.label} : ${o.percent} % (${o.count})`), '')
+      textParts.push(
+        choice.label,
+        ...choice.options.map((o) => {
+          const ref = collegePercent(o.label)
+          return `  - ${o.label} : ${o.percent} % (${o.count})${ref === undefined ? '' : ` — collège : ${ref} %`}`
+        }),
+        ''
+      )
     }
 
     for (const block of s.texts) {

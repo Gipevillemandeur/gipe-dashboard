@@ -111,7 +111,7 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 - **Configuration → Gérer les classes**, en bas : « Parents qui vont aux conseils de classe ».
 - **Parents** : pour chaque classe, choisir 1 ou 2 parents dans la liste des volontaires (adhérents qui ont coché les conseils de classe) ou les saisir à la main (nom, e-mail, téléphone).
 - Choisir le questionnaire dont il faut joindre les remarques, puis **« Envoyer remarques + code »** (une classe) ou **« Envoyer à toutes les classes »**.
-- Chaque parent reçoit : le **code** de la classe, le **lien de l’app des conseils**, la **synthèse** (pourcentages), les **remarques avec le nom de l’élève** et la liste des **parents à rappeler**.
+- Chaque parent reçoit : le **code** de la classe, le **lien de l’app des conseils**, la **synthèse** (pourcentages de la classe, avec entre parenthèses ceux de **tout le collège** pour comparer), les **remarques avec le nom de l’élève** et la liste des **parents à rappeler**.
 - Penser à **générer les codes avant** l’envoi (un triangle orange signale une classe sans code ou un parent sans e-mail).
 - Le dernier envoi s’affiche sous chaque classe. Les e-mails comptent dans la limite de 90 par jour.
 
