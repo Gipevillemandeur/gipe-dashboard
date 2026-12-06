@@ -53,13 +53,15 @@ export default function GmailContacts({ onClose }: { onClose: () => void }) {
     let action: 'sync' | 'resync' = first;
     let total = 0;
     const issues: { name: string; message: string }[] = [];
+    // Celles en échec pendant cet envoi : on passe aux suivantes, elles restent « à envoyer ».
+    const skip: string[] = [];
 
     try {
       for (let round = 0; round < 100; round++) {
         const response = await fetch('/api/adherents/contacts-gmail', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action }),
+          body: JSON.stringify({ action, skip }),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data?.error || 'Envoi vers Gmail impossible.');
@@ -67,6 +69,7 @@ export default function GmailContacts({ onClose }: { onClose: () => void }) {
         action = 'sync';
         total += Number(data.done || 0);
         issues.push(...(data.errors || []));
+        for (const failed of data.errors || []) if (failed.membershipId) skip.push(failed.membershipId);
         setProgress({ done: total, remaining: Number(data.remaining || 0) });
         setProblems([...issues]);
 
@@ -75,8 +78,12 @@ export default function GmailContacts({ onClose }: { onClose: () => void }) {
 
       setMessage(
         total > 0
-          ? `${total} adhérent${total > 1 ? 's' : ''} envoyé${total > 1 ? 's' : ''} vers Gmail.`
-          : 'Rien à envoyer : tout est déjà à jour.'
+          ? `${total} adhérent${total > 1 ? 's' : ''} envoyé${total > 1 ? 's' : ''} vers Gmail.${
+              issues.length ? ` ${issues.length} n’ont pas pu partir : reclique sur « Envoyer vers Gmail » dans une minute.` : ''
+            }`
+          : issues.length
+            ? 'Aucun envoi réussi : reclique sur « Envoyer vers Gmail » dans une minute.'
+            : 'Rien à envoyer : tout est déjà à jour.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Envoi vers Gmail impossible.');

@@ -22,7 +22,7 @@ import {
 
 export const maxDuration = 60
 
-const BATCH = 20
+const BATCH = 10
 const TIME_BUDGET_MS = 40_000
 
 function fail(message: string, status = 400, code?: string) {
@@ -107,8 +107,13 @@ export async function POST(request: Request) {
   const denied = await guard()
   if (denied) return denied
 
-  const body = (await request.json().catch(() => null)) as { action?: string } | null
+  const body = (await request.json().catch(() => null)) as { action?: string; skip?: unknown } | null
   const action = body?.action
+  // Adhésions déjà en échec pendant cet envoi : on passe aux suivantes.
+  const skip = (Array.isArray(body?.skip) ? body!.skip : [])
+    .map(String)
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+    .slice(0, 500)
 
   if (action !== 'sync' && action !== 'resync') return fail('Action inconnue.')
 
@@ -131,13 +136,15 @@ export async function POST(request: Request) {
       }
     }
 
-    const { data, error } = await admin
+    let pendingQuery = admin
       .from('gipe_memberships')
       .select('id')
       .eq('school_year_id', year.id)
       .is('google_synced_at', null)
-      .order('created_at', { ascending: true })
-      .limit(BATCH)
+
+    if (skip.length > 0) pendingQuery = pendingQuery.not('id', 'in', `(${skip.join(',')})`)
+
+    const { data, error } = await pendingQuery.order('created_at', { ascending: true }).limit(BATCH)
 
     if (error) {
       if (sqlMissing(error.message)) return fail('Lance d’abord migration_contacts_v1.sql dans Supabase.', 500)
@@ -146,7 +153,7 @@ export async function POST(request: Request) {
 
     const ctx = newContext(token)
     const started = Date.now()
-    const errors: { name: string; message: string }[] = []
+    const errors: { membershipId: string; name: string; message: string }[] = []
     let done = 0
 
     for (const row of (data || []) as any[]) {
@@ -164,20 +171,25 @@ export async function POST(request: Request) {
           if (done === 0) return fail(syncError.message, 503, syncError.code)
           break
         }
+        // Reste « à envoyer » : elle repartira au prochain clic sur « Envoyer vers Gmail ».
         errors.push({
+          membershipId: item.membershipId,
           name: `${item.adherent.lastName.toUpperCase()} ${item.adherent.firstName}`.trim(),
           message: syncError instanceof Error ? syncError.message : 'erreur',
         })
-        // Pour ne pas bloquer les suivants : on la marque traitée (elle repartira avec « Tout renvoyer »).
-        await admin.from('gipe_memberships').update({ google_synced_at: new Date().toISOString() }).eq('id', item.membershipId)
       }
     }
 
-    const { count } = await admin
+    let countQuery = admin
       .from('gipe_memberships')
       .select('id', { count: 'exact', head: true })
       .eq('school_year_id', year.id)
       .is('google_synced_at', null)
+
+    const failedNow = [...skip, ...errors.map((e) => e.membershipId)]
+    if (failedNow.length > 0) countQuery = countQuery.not('id', 'in', `(${failedNow.join(',')})`)
+
+    const { count } = await countQuery
 
     if (done > 0) {
       await logActivity('Adhérents', `a envoyé ${done} adhérent${done > 1 ? 's' : ''} vers les contacts Gmail`)

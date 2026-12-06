@@ -64,36 +64,73 @@ export async function getContactsToken() {
   return access.accessToken
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Google demande des modifications « l'une après l'autre » : on espace les écritures.
+let lastWrite = 0
+const WRITE_GAP_MS = 350
+
 async function people<T = any>(
   token: string,
   path: string,
   init: { method?: string; body?: unknown; allow404?: boolean } = {}
 ): Promise<T | null> {
-  let response: Response
+  const method = init.method || 'GET'
 
-  try {
-    response = await fetch(`${API}${path}`, {
-      method: init.method || 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      cache: 'no-store',
-    })
-  } catch {
-    throw new ContactsError('Impossible de joindre Google Contacts. Réessaie dans un moment.')
-  }
+  // Jusqu'à 5 essais quand Google répond « opération interrompue » (ABORTED),
+  // « trop de demandes » ou une erreur passagère.
+  for (let attempt = 0; ; attempt++) {
+    if (method !== 'GET') {
+      const wait = lastWrite + WRITE_GAP_MS - Date.now()
+      if (wait > 0) await sleep(wait)
+      lastWrite = Date.now()
+    }
 
-  if (response.status === 404 && init.allow404) return null
-  if (response.status === 204) return {} as T
+    let response: Response
 
-  const data = (await response.json().catch(() => ({}))) as any
+    try {
+      response = await fetch(`${API}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+        cache: 'no-store',
+      })
+    } catch {
+      if (attempt < 2) {
+        await sleep(1000 * (attempt + 1))
+        continue
+      }
+      throw new ContactsError('Impossible de joindre Google Contacts. Réessaie dans un moment.')
+    }
 
-  if (!response.ok) {
+    if (response.status === 404 && init.allow404) return null
+    if (response.status === 204) return {} as T
+
+    const data = (await response.json().catch(() => ({}))) as any
+
+    if (response.ok) return data as T
+
     const message = String(data?.error?.message || '')
+    const status = String(data?.error?.status || '')
     const reason = JSON.stringify(data?.error?.details || '')
-    console.error('Erreur Google Contacts:', response.status, message)
+
+    const transient =
+      response.status === 409 ||
+      response.status === 429 ||
+      response.status === 500 ||
+      response.status === 503 ||
+      status === 'ABORTED' ||
+      /aborted/i.test(message)
+
+    if (transient && attempt < 4) {
+      await sleep(Math.min(8000, 700 * 2 ** attempt))
+      continue
+    }
+
+    console.error('Erreur Google Contacts:', response.status, status, message)
 
     if (response.status === 403 && /SERVICE_DISABLED|has not been used|is disabled/i.test(message + reason)) {
       throw new ContactsError(
@@ -113,11 +150,15 @@ async function people<T = any>(
     if (response.status === 401) {
       throw new ContactsError('L’accès Google a expiré : reconnecte Google dans Docs Drive.', 'NOT_CONNECTED')
     }
+    if (response.status === 404) {
+      throw new ContactsError('Google ne trouve pas encore cet élément (il vient sans doute d’être créé).', 'NOT_FOUND')
+    }
+    if (transient) {
+      throw new ContactsError('Google est occupé : clique de nouveau sur « Envoyer vers Gmail » dans une minute.', 'BUSY')
+    }
 
     throw new ContactsError(message ? `Google Contacts : ${message}` : 'Google Contacts n’a pas répondu correctement.')
   }
-
-  return data as T
 }
 
 /* ------------------------------------------------------------------ */
@@ -350,6 +391,31 @@ async function forgetGroup(admin: Admin, ctx: SyncContext, yearId: string, resou
   for (const [name, value] of ctx.googleGroups || []) if (value === resource) ctx.googleGroups?.delete(name)
 }
 
+/*
+ * Ajout dans un groupe. Un groupe ou un contact qui vient d'être créé
+ * peut mettre quelques secondes à être visible chez Google : on patiente.
+ */
+async function addToGroup(admin: Admin, ctx: SyncContext, yearId: string, group: string, resourceName: string) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const done = await people(ctx.token, `/${group}/members:modify`, {
+      method: 'POST',
+      body: { resourceNamesToAdd: [resourceName] },
+      allow404: true,
+    })
+    if (done !== null) return
+    await sleep(1500 * (attempt + 1))
+  }
+
+  // Toujours introuvable : le groupe a-t-il été supprimé à la main dans Gmail ?
+  const exists = await people(ctx.token, `/${group}?maxMembers=0`, { allow404: true })
+  if (exists === null) {
+    await forgetGroup(admin, ctx, yearId, group)
+    throw new ContactsError('Groupe supprimé dans Gmail.', 'GROUP_GONE')
+  }
+
+  throw new ContactsError('Google n’a pas encore pris en compte ce contact : clique de nouveau sur « Envoyer vers Gmail » dans une minute.', 'BUSY')
+}
+
 async function syncOnce(admin: Admin, ctx: SyncContext, item: MembershipForSync) {
   const { adherent } = item
   const wantedNames = [ALL_MEMBERS_GROUP, ...item.classNames.map(classGroupName)]
@@ -378,7 +444,7 @@ async function syncOnce(admin: Admin, ctx: SyncContext, item: MembershipForSync)
   let current = new Set<string>()
 
   if (!person) {
-    // 3. Nouveau contact, directement dans ses groupes.
+    // 3. Nouveau contact (les groupes sont ajoutés juste après).
     const created = await people<Person>(ctx.token, `/people:createContact?personFields=memberships`, {
       method: 'POST',
       body: {
@@ -386,12 +452,17 @@ async function syncOnce(admin: Admin, ctx: SyncContext, item: MembershipForSync)
         ...(adherent.email ? { emailAddresses: [{ value: adherent.email, type: 'home' }] } : {}),
         ...(adherent.phone ? { phoneNumbers: [{ value: adherent.phone, type: 'mobile' }] } : {}),
         ...(adherent.address ? { addresses: [{ streetAddress: adherent.address, type: 'home' }] } : {}),
-        memberships: [...wanted].map((group) => ({ contactGroupMembership: { contactGroupResourceName: group } })),
       },
     })
     resourceName = created?.resourceName as string
     if (!resourceName) throw new ContactsError('Google n’a pas créé le contact.')
     if (adherent.email) ctx.byEmail?.set(lower(adherent.email), resourceName)
+
+    // Noté tout de suite sur la fiche : même si la suite échoue,
+    // le prochain envoi réutilisera ce contact (jamais de doublon).
+    await admin.from('gipe_adherents').update({ google_contact: resourceName }).eq('id', adherent.id)
+    adherent.googleContact = resourceName
+
     for (const m of created?.memberships || []) {
       const group = m.contactGroupMembership?.contactGroupResourceName
       if (group) current.add(group)
@@ -444,21 +515,14 @@ async function syncOnce(admin: Admin, ctx: SyncContext, item: MembershipForSync)
   }
 
   // 4. Groupes : ajouter ce qui manque, retirer les groupes GIPE de l'année qui ne s'appliquent plus.
+  if (adherent.googleContact !== resourceName) {
+    await admin.from('gipe_adherents').update({ google_contact: resourceName }).eq('id', adherent.id)
+    adherent.googleContact = resourceName
+  }
+
   for (const group of wanted) {
     if (!current.has(group)) {
-      const done = await people(ctx.token, `/${group}/members:modify`, {
-        method: 'POST',
-        body: { resourceNamesToAdd: [resourceName] },
-        allow404: true,
-      })
-      if (done === null) {
-        await forgetGroup(admin, ctx, item.yearId, group)
-        if (adherent.googleContact !== resourceName) {
-          await admin.from('gipe_adherents').update({ google_contact: resourceName }).eq('id', adherent.id)
-          adherent.googleContact = resourceName
-        }
-        throw new ContactsError('Groupe supprimé dans Gmail.', 'GROUP_GONE')
-      }
+      await addToGroup(admin, ctx, item.yearId, group, resourceName)
     }
   }
   for (const group of current) {
