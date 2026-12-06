@@ -40,11 +40,13 @@ export type RecentActivity = {
  * Chaque rubrique du journal n'est montrée qu'aux personnes
  * qui ont accès à cette rubrique.
  */
-const AREA_PERMISSIONS: Record<string, string | null> = {
+export const AREA_PERMISSIONS: Record<string, string | null> = {
   'Trésorerie': 'treasury_view',
   'Adhérents': 'members_view',
   'Agenda': 'agenda_view',
   'Instances': 'schooling_view',
+  'Scolarité': 'schooling_view',
+  'Classes': 'configuration',
   'Site internet': 'website_view',
   'Configuration': 'configuration',
   'Docs Drive': 'drive_view',
@@ -63,6 +65,8 @@ export type DashboardSnapshot = {
   upcomingMeetings: UpcomingMeeting[];
   upcomingEvents: UpcomingEvent[];
   recentActivity: RecentActivity[];
+  // Lien « Tout l'historique » (Configuration → Historique)
+  canSeeHistory?: boolean;
   // Solde actuel, visible par tout le bureau (lecture seule)
   treasury: { total: number; bank: number; cash: number; cheques: number; helloasso: number } | null;
 };
@@ -303,6 +307,7 @@ export async function getDashboardSnapshot(): Promise<DashboardSnapshot> {
             area: row.area,
             summary: row.summary,
           })),
+      canSeeHistory: access.permissions.includes('configuration'),
     };
   } catch (error) {
     return failure(

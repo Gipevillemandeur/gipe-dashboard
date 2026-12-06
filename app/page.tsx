@@ -345,6 +345,11 @@ export default async function DashboardPage() {
               Ce qui a été fait récemment dans le dashboard, et par qui.
             </p>
           </div>
+          {snapshot.canSeeHistory && (
+            <Link className="btn" href="/configuration/historique">
+              Tout l’historique →
+            </Link>
+          )}
         </div>
 
         <div className="list">

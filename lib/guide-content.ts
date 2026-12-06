@@ -284,6 +284,11 @@ Dans **Site internet**, on gère ce que voient les parents sur le site du GIPE :
 - **Effacer tous les codes** : après les conseils du trimestre.
 - La classe **TEST** garde toujours le code 1234.
 
+## Historique des modifications
+- **Configuration → Historique** montre **toutes** les modifications faites par les membres du bureau (pas seulement les 4 du tableau de bord), jour par jour.
+- Filtres : **Personne** (ex. Trésorier), **Rubrique** (ex. Trésorerie) et **Rechercher** (un nom, un mot…). « Voir les plus anciennes » remonte plus loin.
+- Le journal garde **6 mois** ; chacun n’y voit que les rubriques auxquelles il a accès.
+
 ## Direction
 - La liste de la direction (nom + fonction) apparaît sur les comptes rendus des conseils.
 - Elle se gère **uniquement ici**, et se trie toute seule : principal(e), adjoint(e), CPE, puis les autres.

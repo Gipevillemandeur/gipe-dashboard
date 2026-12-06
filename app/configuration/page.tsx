@@ -10,6 +10,7 @@ import {
   LockKeyhole,
   FileSpreadsheet,
   UserRoundCog,
+  History,
 } from 'lucide-react';
 
 type LastImport = {
@@ -518,6 +519,57 @@ export default function ConfigurationPage() {
             )}
           </div>
         </div>
+
+        {/* HISTORIQUE COMPLET */}
+        <Link
+          href="/configuration/historique"
+          className="card section-card configuration-card"
+          style={{
+            textDecoration: 'none',
+            color: 'inherit',
+          }}
+        >
+          <div className="stat-top">
+            <div className="stat-label">
+              Historique
+            </div>
+
+            <div className="stat-icon">
+              <History size={17} />
+            </div>
+          </div>
+
+          <h2
+            className="section-title"
+            style={{
+              marginTop: 14,
+            }}
+          >
+            Historique des modifications
+          </h2>
+
+          <p
+            className="section-sub"
+            style={{
+              marginTop: 8,
+            }}
+          >
+            Toutes les modifications faites par les membres
+            du bureau (6 derniers mois), avec filtres par
+            personne et par rubrique.
+          </p>
+
+          <div
+            className="configuration-card-action"
+            style={{
+              marginTop: 18,
+            }}
+          >
+            <span className="btn btn-primary">
+              Ouvrir l’historique →
+            </span>
+          </div>
+        </Link>
       </div>
 
 
