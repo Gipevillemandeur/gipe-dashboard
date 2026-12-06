@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import ConseilDelegues from '@/components/ConseilDelegues';
 
 type ClassItem = {
   id: string;
@@ -1062,6 +1063,13 @@ export default function ConfigurationClassesPage() {
           </>
         )}
       </section>
+
+      <ConseilDelegues
+        canEdit
+        refreshKey={classes
+          .map((c) => `${c.id}:${c.access_code ? 1 : 0}`)
+          .join('|')}
+      />
 
       {confirmCodes && (
         <div

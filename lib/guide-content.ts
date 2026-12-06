@@ -93,6 +93,23 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 - Sécurité : après **3 codes faux**, l’appareil est bloqué pour cette classe. Il se débloque dès que le GIPE **change le code** de la classe (Configuration → Gérer les classes → régénérer le code de cette classe).
 - La **classe TEST** (code 1234) sert à faire des essais ; elle n’est jamais bloquée.
 
+## Le questionnaire des parents (avant les conseils)
+- **Scolarité → Questionnaire parents** remplace le Google Form « Préparation conseil de classe ».
+- **Créer** : donner un titre (ex. « Préparation conseil 2e trimestre »). Le questionnaire reprend les questions du précédent ; il est d’abord en **brouillon** (les parents ne le voient pas).
+- **Questions** : modifier les intitulés, ajouter, supprimer, monter/descendre une question. « Afficher seulement si » permet de faire comme dans Google Form (ex. « Souhaitez-vous adhérer ? » seulement si le parent n’est pas adhérent).
+- **Ouvrir** puis **Copier le lien** : coller le lien dans un message aux parents (e-mail, Pronote, WhatsApp…). Les parents répondent **sans compte**, depuis leur téléphone.
+- **Réponses** : nombre de réponses par classe, synthèse (pourcentages et remarques) et réponses une par une. Une réponse en double se supprime. **Tableur** télécharge toutes les réponses (s’ouvre dans Excel).
+- **Fermer** le questionnaire quand les conseils commencent.
+- Les noms des élèves sont réservés aux parents délégués : en séance, tout reste anonyme.
+
+## Envoyer le code et les remarques aux parents du conseil
+- **Configuration → Gérer les classes**, en bas : « Parents qui vont aux conseils de classe ».
+- **Parents** : pour chaque classe, choisir 1 ou 2 parents dans la liste des volontaires (adhérents qui ont coché les conseils de classe) ou les saisir à la main (nom, e-mail, téléphone).
+- Choisir le questionnaire dont il faut joindre les remarques, puis **« Envoyer remarques + code »** (une classe) ou **« Envoyer à toutes les classes »**.
+- Chaque parent reçoit : le **code** de la classe, le **lien de l’app des conseils**, la **synthèse** (pourcentages), les **remarques avec le nom de l’élève** et la liste des **parents à rappeler**.
+- Penser à **générer les codes avant** l’envoi (un triangle orange signale une classe sans code ou un parent sans e-mail).
+- Le dernier envoi s’affiche sous chaque classe. Les e-mails comptent dans la limite de 90 par jour.
+
 ## Instances (réunions)
 - Une réunion se crée depuis l’**Agenda** en cochant la case « Instances » : elle apparaît alors dans **Scolarité → Instances**.
 - En ouvrant une réunion, on peut écrire le **résumé / compte rendu** et joindre des **documents** (50 Mo maximum par fichier).
@@ -336,6 +353,12 @@ Une fois l’archivage terminé, le dashboard fait le ménage dans Supabase (la 
 
 ## « Un parent est bloqué dans l’app des conseils »
 - Après 3 codes faux, l’appareil est bloqué pour la classe. **Régénérer le code** de la classe (Configuration → Gérer les classes) et lui transmettre le nouveau code.
+
+## « Questionnaire : Lance d’abord migration_questionnaire_v1.sql »
+- Le fichier SQL n’a pas été lancé : l’ouvrir dans Supabase → SQL Editor, coller, **Run**.
+
+## « Un parent dit que le lien du questionnaire ne marche pas »
+- Vérifier que le questionnaire est **ouvert** (Scolarité → Questionnaire parents). En brouillon ou fermé, le parent voit « Ce questionnaire est fermé ».
 
 ## « Docs Drive affiche : Google Drive n’est pas connecté »
 - Le Président clique sur **« Connecter Google Drive »** et se connecte avec le compte Google de l’association.

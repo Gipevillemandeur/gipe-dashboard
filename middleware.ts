@@ -26,6 +26,7 @@ const PUBLIC_PATHS = new Set([
   '/api/agenda/cleanup-cron',
   '/api/conseils/public',
   '/api/conseils/send-pdf',
+  '/api/questionnaire/public',
   '/favicon.ico',
 ]);
 
@@ -33,6 +34,8 @@ const PUBLIC_PREFIXES = [
   '/_next/',
   '/images/',
   '/icons/',
+  // Questionnaire des parents (page publique, sans compte)
+  '/questionnaire/',
 ];
 
 export async function middleware(

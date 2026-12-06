@@ -158,7 +158,8 @@ export default function Sidebar() {
    */
   const isAuthPage =
     pathname === '/login' ||
-    pathname === '/set-password';
+    pathname === '/set-password' ||
+    pathname.startsWith('/questionnaire/');
 
   function can(permission: string) {
     return (

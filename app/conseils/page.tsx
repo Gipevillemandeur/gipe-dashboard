@@ -2,6 +2,7 @@ import Link from 'next/link'
 import {
   ArrowRight,
   CalendarDays,
+  ClipboardList,
   GraduationCap,
   Users,
 } from 'lucide-react'
@@ -52,6 +53,22 @@ export default function ScolaritePage() {
             <p>
               Retrouvez les conseils de classe, conseils de discipline, conseils
               d&apos;administration et leurs différentes échéances.
+            </p>
+          </div>
+
+          <ArrowRight className="choice-arrow" size={22} />
+        </Link>
+
+        <Link href="/conseils/questionnaire" className="choice-card">
+          <div className="choice-icon">
+            <ClipboardList size={30} />
+          </div>
+
+          <div className="choice-content">
+            <h2>Questionnaire parents</h2>
+            <p>
+              Préparez les conseils de classe : questionnaire à envoyer aux
+              parents, réponses par classe et synthèse.
             </p>
           </div>
 

@@ -266,3 +266,6 @@ export function messageEmail(input: {
 
   return { subject: input.subject.trim(), html, text };
 }
+
+// Mise en page commune réutilisée (questionnaire des conseils…).
+export { layout as emailLayout, paragraphs as emailParagraphs };

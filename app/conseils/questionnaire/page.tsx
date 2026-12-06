@@ -1,0 +1,1124 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  ClipboardList,
+  Copy,
+  Download,
+  Eye,
+  Lock,
+  Pencil,
+  Plus,
+  Play,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useCanEdit } from '@/lib/use-access';
+import ReadOnlyBadge from '@/components/ReadOnlyBadge';
+import { QUESTION_TYPES, type Question, type QuestionType, type Synthesis } from '@/lib/survey';
+
+/*
+ * Scolarité → Questionnaire parents
+ * Créer / modifier le questionnaire, l'ouvrir aux parents, voir les réponses.
+ * L'envoi aux parents qui vont au conseil se fait dans Configuration → Classes.
+ */
+
+type Survey = {
+  id: string;
+  title: string;
+  intro: string;
+  questions: Question[];
+  status: 'draft' | 'open' | 'closed';
+  token: string;
+  createdAt: string;
+  total: number;
+  byClass: Record<string, number>;
+};
+type ClassItem = { id: string; name: string };
+type ResponseItem = { id: string; className?: string; studentName: string | null; answers: Record<string, string>; createdAt: string };
+
+const STATUS: Record<Survey['status'], { label: string; className: string }> = {
+  draft: { label: 'Brouillon', className: 'badge' },
+  open: { label: 'Ouvert aux parents', className: 'badge badge-ok' },
+  closed: { label: 'Fermé', className: 'badge badge-warn' },
+};
+
+function dateTime(value: string) {
+  return new Date(value).toLocaleString('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Paris',
+  });
+}
+
+function csvCell(value: unknown) {
+  const text = String(value ?? '').replace(/\r?\n/g, ' ');
+  return /[;"\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export default function QuestionnairePage() {
+  const { canEdit, readOnly } = useCanEdit('schooling');
+
+  const [surveys, setSurveys] = useState<Survey[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [schoolYear, setSchoolYear] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const [newTitle, setNewTitle] = useState('');
+  const [editing, setEditing] = useState<Survey | null>(null);
+  const [editError, setEditError] = useState('');
+
+  const [viewing, setViewing] = useState<Survey | null>(null);
+  const [viewClass, setViewClass] = useState('');
+  const [responses, setResponses] = useState<ResponseItem[]>([]);
+  const [synthesis, setSynthesis] = useState<Synthesis | null>(null);
+  const [responsesLoading, setResponsesLoading] = useState(false);
+  const [openResponse, setOpenResponse] = useState<string | null>(null);
+
+  const [confirmDelete, setConfirmDelete] = useState<Survey | null>(null);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/questionnaire', { cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || 'Chargement impossible.');
+      setSurveys(data.surveys || []);
+      setClasses(data.classes || []);
+      setSchoolYear(data.schoolYear || null);
+      setError('');
+      return data.surveys as Survey[];
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Chargement impossible.');
+      return [];
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function call(method: string, body?: unknown, query = '') {
+    const response = await fetch(`/api/questionnaire${query}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data?.error || 'Opération impossible.');
+    return data;
+  }
+
+  async function create() {
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      const data = await call('POST', { action: 'create', title: newTitle });
+      setNewTitle('');
+      const list = await load();
+      const created = list.find((s) => s.id === data.id);
+      setMessage('Questionnaire créé (en brouillon). Vérifie les questions, puis ouvre-le aux parents.');
+      if (created) openEditor(created);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Création impossible.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setStatus(survey: Survey, status: Survey['status']) {
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      await call('PUT', { id: survey.id, status });
+      await load();
+      setMessage(
+        status === 'open'
+          ? 'Questionnaire ouvert : copie le lien et envoie-le aux parents.'
+          : status === 'closed'
+            ? 'Questionnaire fermé : les parents ne peuvent plus répondre.'
+            : 'Questionnaire remis en brouillon.'
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Opération impossible.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function publicLink(survey: Survey) {
+    return `${window.location.origin}/questionnaire/${survey.token}`;
+  }
+
+  async function copyLink(survey: Survey) {
+    try {
+      await navigator.clipboard.writeText(publicLink(survey));
+      setMessage('Lien copié ! Colle-le dans un e-mail, Pronote, WhatsApp…');
+    } catch {
+      window.prompt('Copie ce lien :', publicLink(survey));
+    }
+  }
+
+  async function remove(survey: Survey) {
+    setBusy(true);
+    try {
+      await call('DELETE', undefined, `?id=${encodeURIComponent(survey.id)}`);
+      setConfirmDelete(null);
+      if (viewing?.id === survey.id) setViewing(null);
+      await load();
+      setMessage('Questionnaire supprimé.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Suppression impossible.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* ----------------------------- Éditeur ----------------------------- */
+
+  function openEditor(survey: Survey) {
+    setEditError('');
+    setEditing(JSON.parse(JSON.stringify(survey)));
+  }
+
+  function updateQuestion(index: number, patch: Partial<Question>) {
+    setEditing((current) => {
+      if (!current) return current;
+      const questions = current.questions.map((q, i) => (i === index ? { ...q, ...patch } : q));
+      return { ...current, questions };
+    });
+  }
+
+  function moveQuestion(index: number, delta: number) {
+    setEditing((current) => {
+      if (!current) return current;
+      const target = index + delta;
+      if (target < 0 || target >= current.questions.length) return current;
+      const questions = [...current.questions];
+      [questions[index], questions[target]] = [questions[target], questions[index]];
+      return { ...current, questions };
+    });
+  }
+
+  function removeQuestion(index: number) {
+    setEditing((current) => {
+      if (!current) return current;
+      const removed = current.questions[index];
+      const questions = current.questions
+        .filter((_, i) => i !== index)
+        .map((q) => (q.showIf?.question === removed.id ? { ...q, showIf: null } : q));
+      return { ...current, questions };
+    });
+  }
+
+  function addQuestion() {
+    setEditing((current) => {
+      if (!current) return current;
+      const last = current.questions[current.questions.length - 1];
+      return {
+        ...current,
+        questions: [
+          ...current.questions,
+          {
+            id: `q_${Date.now().toString(36)}`,
+            section: last?.section || '',
+            label: '',
+            type: 'long',
+            required: false,
+            summary: true,
+          },
+        ],
+      };
+    });
+  }
+
+  async function saveEditor() {
+    if (!editing) return;
+    setBusy(true);
+    setEditError('');
+    try {
+      await call('PUT', { id: editing.id, title: editing.title, intro: editing.intro, questions: editing.questions });
+      setEditing(null);
+      await load();
+      setMessage('Questionnaire enregistré.');
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : 'Enregistrement impossible.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* ----------------------------- Réponses ----------------------------- */
+
+  async function loadResponses(survey: Survey, classId: string) {
+    setViewClass(classId);
+    setResponses([]);
+    setSynthesis(null);
+    setOpenResponse(null);
+    if (!classId) return;
+    setResponsesLoading(true);
+    try {
+      const data = await call('GET', undefined, `?id=${encodeURIComponent(survey.id)}&classId=${encodeURIComponent(classId)}`);
+      setResponses(data.responses || []);
+      setSynthesis(data.synthesis || null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Chargement impossible.');
+    } finally {
+      setResponsesLoading(false);
+    }
+  }
+
+  function openResponses(survey: Survey) {
+    setViewing(survey);
+    const first = classes.find((c) => (survey.byClass[c.id] || 0) > 0);
+    loadResponses(survey, first?.id || '');
+  }
+
+  async function deleteResponse(item: ResponseItem) {
+    if (!viewing) return;
+    if (!window.confirm(`Supprimer la réponse pour ${item.studentName || 'cet élève'} ?`)) return;
+    try {
+      await call('DELETE', undefined, `?responseId=${encodeURIComponent(item.id)}`);
+      const list = await load();
+      const fresh = list.find((s) => s.id === viewing.id);
+      if (fresh) setViewing(fresh);
+      await loadResponses(viewing, viewClass);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Suppression impossible.');
+    }
+  }
+
+  async function exportCsv(survey: Survey) {
+    try {
+      const data = await call('GET', undefined, `?id=${encodeURIComponent(survey.id)}&classId=all`);
+      const questions = survey.questions.filter((q) => q.type !== 'info' && q.type !== 'class' && q.type !== 'student');
+      const header = ['Date', 'Classe', 'Élève', ...questions.map((q) => q.label)];
+      const lines = (data.responses as ResponseItem[])
+        .sort((a, b) => String(a.className).localeCompare(String(b.className), 'fr', { numeric: true }))
+        .map((r) => [dateTime(r.createdAt), r.className, r.studentName, ...questions.map((q) => r.answers[q.id] || '')].map(csvCell).join(';'));
+      const blob = new Blob(['﻿' + [header.map(csvCell).join(';'), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${survey.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'questionnaire'}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Export impossible.');
+    }
+  }
+
+  const singleQuestions = useMemo(
+    () => (editing ? editing.questions.filter((q) => q.type === 'single') : []),
+    [editing]
+  );
+
+  /* ----------------------------- Affichage ----------------------------- */
+
+  return (
+    <main className="page qm">
+      <div className="topbar">
+        <div>
+          <div className="eyebrow">Scolarité · Questionnaire parents</div>
+          <h1>
+            Questionnaire parents {readOnly && <ReadOnlyBadge />}
+          </h1>
+          <div className="kicker">
+            Année active : {schoolYear || 'aucune'}. Les parents répondent sans compte, avec un lien. Pour envoyer les
+            remarques aux parents qui vont au conseil : Configuration → Classes.
+          </div>
+        </div>
+        <div className="topbar-right">
+          <Link className="btn" href="/conseils">
+            <ArrowLeft size={14} />
+            Scolarité
+          </Link>
+        </div>
+      </div>
+
+      {(message || error) && (
+        <div className={`notice ${error ? 'notice-error' : ''}`} style={{ marginBottom: 18 }}>
+          {error ? <AlertTriangle size={17} /> : <Check size={17} />}
+          <div>{error || message}</div>
+        </div>
+      )}
+
+      {canEdit && (
+        <section className="card section-card">
+          <h2 className="section-title">
+            <Plus size={18} style={{ verticalAlign: '-3px', marginRight: 8 }} />
+            Nouveau questionnaire
+          </h2>
+          <p className="section-sub">
+            Il reprend les questions du dernier questionnaire (ou le modèle « Préparation conseil de classe »). Il est créé en
+            brouillon : les parents ne le voient qu’une fois ouvert.
+          </p>
+          <div className="qm-create">
+            <input
+              className="input"
+              placeholder="Ex. : Préparation conseil de classe 2e trimestre"
+              value={newTitle}
+              maxLength={160}
+              onChange={(e) => setNewTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newTitle.trim()) create();
+              }}
+            />
+            <button type="button" className="btn btn-primary" onClick={create} disabled={busy || !newTitle.trim()}>
+              <Plus size={14} />
+              Créer
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className="card section-card" style={{ marginTop: 18 }}>
+        <h2 className="section-title">
+          <ClipboardList size={18} style={{ verticalAlign: '-3px', marginRight: 8 }} />
+          Questionnaires de l’année
+        </h2>
+
+        {loading && surveys.length === 0 && <p className="qm-muted">Chargement…</p>}
+        {!loading && surveys.length === 0 && <p className="qm-muted">Aucun questionnaire pour le moment.</p>}
+
+        <div className="qm-list">
+          {surveys.map((survey) => (
+            <article key={survey.id} className="qm-item">
+              <div className="qm-item-main">
+                <div className="qm-item-title">
+                  <strong>{survey.title}</strong>
+                  <span className={STATUS[survey.status].className}>{STATUS[survey.status].label}</span>
+                </div>
+                <div className="qm-muted qm-small">
+                  {survey.total} réponse{survey.total > 1 ? 's' : ''} · {survey.questions.filter((q) => q.type !== 'info').length} questions · créé le{' '}
+                  {dateTime(survey.createdAt)}
+                </div>
+                {survey.total > 0 && (
+                  <div className="qm-chips">
+                    {classes
+                      .filter((c) => survey.byClass[c.id])
+                      .map((c) => (
+                        <span key={c.id} className="qm-chip">
+                          {c.name} : {survey.byClass[c.id]}
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="qm-item-actions">
+                {survey.status === 'open' && (
+                  <button type="button" className="btn btn-primary" onClick={() => copyLink(survey)}>
+                    <Copy size={14} />
+                    Copier le lien
+                  </button>
+                )}
+                <a className="btn" href={`/questionnaire/${survey.token}`} target="_blank" rel="noopener noreferrer">
+                  <Eye size={14} />
+                  Voir
+                </a>
+                {survey.total > 0 && (
+                  <>
+                    <button type="button" className="btn" onClick={() => openResponses(survey)}>
+                      <ClipboardList size={14} />
+                      Réponses
+                    </button>
+                    <button type="button" className="btn" onClick={() => exportCsv(survey)}>
+                      <Download size={14} />
+                      Tableur
+                    </button>
+                  </>
+                )}
+                {canEdit && (
+                  <>
+                    <button type="button" className="btn" onClick={() => openEditor(survey)}>
+                      <Pencil size={14} />
+                      Questions
+                    </button>
+                    {survey.status !== 'open' ? (
+                      <button type="button" className="btn" onClick={() => setStatus(survey, 'open')} disabled={busy}>
+                        <Play size={14} />
+                        Ouvrir
+                      </button>
+                    ) : (
+                      <button type="button" className="btn" onClick={() => setStatus(survey, 'closed')} disabled={busy}>
+                        <Lock size={14} />
+                        Fermer
+                      </button>
+                    )}
+                    <button type="button" className="btn qm-danger" onClick={() => setConfirmDelete(survey)} title="Supprimer">
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* ---------------------- Réponses d'une classe ---------------------- */}
+      {viewing && (
+        <section className="card section-card" style={{ marginTop: 18 }}>
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Réponses – {viewing.title}</h2>
+              <p className="section-sub">Les noms des élèves sont réservés aux parents délégués.</p>
+            </div>
+            <button type="button" className="btn" onClick={() => setViewing(null)}>
+              <X size={14} />
+              Fermer
+            </button>
+          </div>
+
+          <div className="qm-create" style={{ marginBottom: 14 }}>
+            <select className="input" value={viewClass} onChange={(e) => loadResponses(viewing, e.target.value)}>
+              <option value="">Choisir la classe…</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({viewing.byClass[c.id] || 0})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {responsesLoading && <p className="qm-muted">Chargement…</p>}
+
+          {!responsesLoading && viewClass && responses.length === 0 && <p className="qm-muted">Aucune réponse pour cette classe.</p>}
+
+          {synthesis && synthesis.count > 0 && (
+            <div className="qm-synth">
+              <h3>Synthèse ({synthesis.count} réponse{synthesis.count > 1 ? 's' : ''})</h3>
+              {synthesis.choices.map((choice) => (
+                <div key={choice.label} className="qm-synth-block">
+                  <p className="qm-synth-q">{choice.label}</p>
+                  {choice.options.map((o) => (
+                    <div key={o.label} className="qm-bar-row">
+                      <span className="qm-bar-label">{o.label}</span>
+                      <span className="qm-bar">
+                        <span style={{ width: `${o.percent}%` }} />
+                      </span>
+                      <span className="qm-bar-value">
+                        <strong>{o.percent} %</strong> ({o.count})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {synthesis.texts.map((block) => (
+                <div key={block.label} className="qm-synth-block">
+                  <p className="qm-synth-q">{block.label}</p>
+                  <ul>
+                    {block.items.map((item, i) => (
+                      <li key={i}>
+                        <em>{item.student}</em> : {item.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {synthesis.callbacks.length > 0 && (
+                <div className="qm-synth-block">
+                  <p className="qm-synth-q">Parents à rappeler</p>
+                  <ul>
+                    {synthesis.callbacks.map((c, i) => (
+                      <li key={i}>
+                        Parent de <strong>{c.student}</strong> : {c.phone}
+                        {c.email ? ` — ${c.email}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {responses.length > 0 && (
+            <div className="qm-responses">
+              <h3>Réponses une par une</h3>
+              {responses.map((item) => (
+                <div key={item.id} className="qm-response">
+                  <button type="button" className="qm-response-head" onClick={() => setOpenResponse(openResponse === item.id ? null : item.id)}>
+                    <strong>{item.studentName || '—'}</strong>
+                    <span className="qm-muted qm-small">{dateTime(item.createdAt)}</span>
+                  </button>
+                  {openResponse === item.id && (
+                    <div className="qm-response-body">
+                      {viewing.questions
+                        .filter((q) => q.type !== 'info' && item.answers[q.id])
+                        .map((q) => (
+                          <div key={q.id} className="qm-answer">
+                            <span className="qm-muted qm-small">{q.label}</span>
+                            <div>{item.answers[q.id]}</div>
+                          </div>
+                        ))}
+                      {canEdit && (
+                        <button type="button" className="qm-link-danger" onClick={() => deleteResponse(item)}>
+                          Supprimer cette réponse (doublon, erreur…)
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ---------------------- Éditeur des questions ---------------------- */}
+      {editing && (
+        <div className="qm-overlay" role="dialog" aria-modal="true">
+          <div className="qm-modal">
+            <div className="qm-modal-head">
+              <h2>Modifier le questionnaire</h2>
+              <button type="button" className="qm-close" onClick={() => setEditing(null)} aria-label="Fermer">
+                <X size={18} />
+              </button>
+            </div>
+
+            {editing.total > 0 && (
+              <div className="notice" style={{ marginBottom: 12 }}>
+                <AlertTriangle size={17} />
+                <div>
+                  {editing.total} parent{editing.total > 1 ? 's ont' : ' a'} déjà répondu. Tu peux corriger un intitulé, mais
+                  évite de changer les réponses possibles : la synthèse ne compterait plus les anciennes réponses.
+                </div>
+              </div>
+            )}
+
+            <label className="qm-label">Titre</label>
+            <input
+              className="input"
+              value={editing.title}
+              maxLength={160}
+              onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+            />
+
+            <label className="qm-label">Texte d’introduction (une ligne vide = nouveau paragraphe)</label>
+            <textarea
+              className="input qm-textarea"
+              rows={6}
+              value={editing.intro}
+              onChange={(e) => setEditing({ ...editing, intro: e.target.value })}
+            />
+
+            <h3 className="qm-h3">Questions</h3>
+
+            {editing.questions.map((q, index) => {
+              const fixed = q.type === 'student' || q.type === 'class';
+              const earlier = singleQuestions.filter((s) => editing.questions.indexOf(s) < index);
+              const target = earlier.find((s) => s.id === q.showIf?.question);
+              return (
+                <div key={q.id} className="qm-q">
+                  <div className="qm-q-head">
+                    <span className="qm-q-num">{index + 1}</span>
+                    <select
+                      className="input qm-q-type"
+                      value={q.type}
+                      disabled={fixed}
+                      onChange={(e) => {
+                        const type = e.target.value as QuestionType;
+                        updateQuestion(index, {
+                          type,
+                          options: type === 'single' ? q.options?.length ? q.options : ['Oui', 'Non'] : undefined,
+                        });
+                      }}
+                    >
+                      {QUESTION_TYPES.filter((t) => fixed || (t.value !== 'student' && t.value !== 'class')).map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="qm-q-tools">
+                      <button type="button" className="qm-icon" onClick={() => moveQuestion(index, -1)} disabled={index === 0} title="Monter">
+                        <ArrowUp size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="qm-icon"
+                        onClick={() => moveQuestion(index, 1)}
+                        disabled={index === editing.questions.length - 1}
+                        title="Descendre"
+                      >
+                        <ArrowDown size={15} />
+                      </button>
+                      {!fixed && (
+                        <button type="button" className="qm-icon qm-danger" onClick={() => removeQuestion(index)} title="Supprimer la question">
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="qm-q-grid">
+                    <div>
+                      <label className="qm-label">Partie (titre de bloc)</label>
+                      <input className="input" value={q.section} maxLength={120} onChange={(e) => updateQuestion(index, { section: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="qm-label">{q.type === 'info' ? 'Texte' : 'Question'}</label>
+                      <input className="input" value={q.label} maxLength={400} onChange={(e) => updateQuestion(index, { label: e.target.value })} />
+                    </div>
+                  </div>
+
+                  {q.type !== 'info' && (
+                    <>
+                      <label className="qm-label">Aide (petit texte en italique, facultatif)</label>
+                      <input className="input" value={q.help || ''} maxLength={400} onChange={(e) => updateQuestion(index, { help: e.target.value })} />
+                    </>
+                  )}
+
+                  {q.type === 'single' && (
+                    <>
+                      <label className="qm-label">Réponses possibles (une par ligne)</label>
+                      <textarea
+                        className="input qm-textarea"
+                        rows={Math.max(3, (q.options || []).length + 1)}
+                        value={(q.options || []).join('\n')}
+                        onChange={(e) => updateQuestion(index, { options: e.target.value.split('\n') })}
+                      />
+                    </>
+                  )}
+
+                  {q.type === 'info' && (
+                    <>
+                      <label className="qm-label">Lien (bouton, facultatif)</label>
+                      <input
+                        className="input"
+                        value={q.link || ''}
+                        placeholder="https://…"
+                        maxLength={500}
+                        onChange={(e) => updateQuestion(index, { link: e.target.value })}
+                      />
+                    </>
+                  )}
+
+                  <div className="qm-q-options">
+                    {!fixed && q.type !== 'info' && (
+                      <label className="qm-check">
+                        <input type="checkbox" checked={Boolean(q.required)} onChange={(e) => updateQuestion(index, { required: e.target.checked })} />
+                        Obligatoire
+                      </label>
+                    )}
+                    {!fixed && q.type !== 'info' && q.type !== 'email' && (
+                      <label className="qm-check">
+                        <input type="checkbox" checked={q.summary !== false} onChange={(e) => updateQuestion(index, { summary: e.target.checked })} />
+                        Dans l’e-mail aux parents du conseil
+                      </label>
+                    )}
+                    {!fixed && earlier.length > 0 && (
+                      <span className="qm-cond">
+                        Afficher seulement si
+                        <select
+                          className="input"
+                          value={q.showIf?.question || ''}
+                          onChange={(e) => {
+                            const found = earlier.find((s) => s.id === e.target.value);
+                            updateQuestion(index, {
+                              showIf: found ? { question: found.id, equals: found.options?.[0] || '' } : null,
+                            });
+                          }}
+                        >
+                          <option value="">(toujours)</option>
+                          {earlier.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.label.length > 50 ? `${s.label.slice(0, 50)}…` : s.label}
+                            </option>
+                          ))}
+                        </select>
+                        {target && (
+                          <>
+                            =
+                            <select
+                              className="input"
+                              value={q.showIf?.equals || ''}
+                              onChange={(e) => updateQuestion(index, { showIf: { question: target.id, equals: e.target.value } })}
+                            >
+                              {(target.options || []).filter(Boolean).map((o) => (
+                                <option key={o} value={o}>
+                                  {o}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            <button type="button" className="btn" onClick={addQuestion}>
+              <Plus size={14} />
+              Ajouter une question
+            </button>
+
+            {editError && <div className="qm-error">{editError}</div>}
+
+            <div className="qm-modal-actions">
+              <button type="button" className="btn" onClick={() => setEditing(null)} disabled={busy}>
+                Annuler
+              </button>
+              <button type="button" className="btn btn-primary" onClick={saveEditor} disabled={busy}>
+                {busy ? 'Enregistrement…' : 'Enregistrer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDelete && (
+        <div className="qm-overlay" role="dialog" aria-modal="true">
+          <div className="qm-modal qm-small-modal">
+            <h2>Supprimer « {confirmDelete.title} » ?</h2>
+            <p>
+              Le questionnaire et ses {confirmDelete.total} réponse{confirmDelete.total > 1 ? 's' : ''} seront effacés
+              définitivement.
+            </p>
+            <div className="qm-modal-actions">
+              <button type="button" className="btn" onClick={() => setConfirmDelete(null)} disabled={busy}>
+                Annuler
+              </button>
+              <button type="button" className="btn btn-primary qm-danger-fill" onClick={() => remove(confirmDelete)} disabled={busy}>
+                <Trash2 size={14} />
+                Supprimer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style jsx global>{`
+        .qm-muted {
+          color: var(--gipe-muted);
+        }
+        .qm-small {
+          font-size: 12px;
+        }
+        .qm-create {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .qm-create .input {
+          flex: 1;
+          min-width: 220px;
+          max-width: 520px;
+        }
+        .qm-list {
+          display: grid;
+          gap: 10px;
+          margin-top: 12px;
+        }
+        .qm-item {
+          display: flex;
+          justify-content: space-between;
+          gap: 14px;
+          flex-wrap: wrap;
+          padding: 14px;
+          border: 1px solid var(--gipe-line);
+          border-radius: 12px;
+        }
+        .qm-item-main {
+          display: grid;
+          gap: 6px;
+          min-width: 240px;
+          flex: 1;
+        }
+        .qm-item-title {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          align-items: center;
+        }
+        .qm-item-title strong {
+          font-size: 16px;
+        }
+        .qm-item-actions {
+          display: flex;
+          gap: 6px;
+          flex-wrap: wrap;
+          align-items: flex-start;
+        }
+        .qm-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 5px;
+        }
+        .qm-chip {
+          font-size: 12px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: #f3ede6;
+        }
+        .qm-danger {
+          color: #b91c1c !important;
+        }
+        .qm-danger-fill {
+          background: #b91c1c !important;
+          border-color: #b91c1c !important;
+        }
+        .qm-synth {
+          padding: 14px;
+          border-radius: 12px;
+          background: #fff8f0;
+          margin-bottom: 16px;
+        }
+        .qm-synth h3,
+        .qm-responses h3 {
+          margin: 0 0 10px;
+          font-size: 16px;
+        }
+        .qm-synth-block {
+          margin-bottom: 14px;
+        }
+        .qm-synth-block ul {
+          margin: 4px 0 0;
+          padding-left: 18px;
+          line-height: 1.5;
+        }
+        .qm-synth-q {
+          font-weight: 700;
+          margin: 0 0 6px;
+        }
+        .qm-bar-row {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 140px 90px;
+          gap: 10px;
+          align-items: center;
+          font-size: 14px;
+          margin-bottom: 3px;
+        }
+        .qm-bar {
+          height: 10px;
+          border-radius: 5px;
+          background: #eadfd5;
+          overflow: hidden;
+        }
+        .qm-bar span {
+          display: block;
+          height: 100%;
+          background: var(--gipe-maroon, #8f211c);
+        }
+        .qm-bar-value {
+          text-align: right;
+          white-space: nowrap;
+        }
+        .qm-response {
+          border: 1px solid var(--gipe-line);
+          border-radius: 10px;
+          margin-bottom: 6px;
+        }
+        .qm-response-head {
+          width: 100%;
+          display: flex;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 10px 12px;
+          border: 0;
+          background: transparent;
+          cursor: pointer;
+          text-align: left;
+          font: inherit;
+          color: inherit;
+        }
+        .qm-response-body {
+          padding: 0 12px 12px;
+          display: grid;
+          gap: 8px;
+        }
+        .qm-answer div {
+          white-space: pre-wrap;
+        }
+        .qm-link-danger {
+          justify-self: start;
+          border: 0;
+          background: transparent;
+          color: #b91c1c;
+          text-decoration: underline;
+          cursor: pointer;
+          padding: 0;
+          font-size: 13px;
+        }
+        .qm-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 1000;
+          background: rgba(36, 28, 27, 0.45);
+          display: flex;
+          align-items: flex-start;
+          justify-content: center;
+          padding: 24px 16px;
+          overflow: auto;
+        }
+        .qm-modal {
+          width: min(860px, 100%);
+          background: #fff;
+          border-radius: 16px;
+          padding: 20px;
+          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+        }
+        .qm-small-modal {
+          width: min(480px, 100%);
+          margin-top: 10vh;
+        }
+        .qm-small-modal h2 {
+          margin: 0 0 10px;
+          font-size: 19px;
+        }
+        .qm-modal-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 10px;
+        }
+        .qm-modal-head h2 {
+          margin: 0;
+          font-size: 20px;
+        }
+        .qm-close {
+          border: 0;
+          background: transparent;
+          cursor: pointer;
+          padding: 4px;
+        }
+        .qm-label {
+          display: block;
+          font-size: 12px;
+          font-weight: 700;
+          color: var(--gipe-muted);
+          margin: 10px 0 4px;
+        }
+        .qm-textarea {
+          width: 100%;
+          resize: vertical;
+          font-family: inherit;
+          line-height: 1.45;
+        }
+        .qm-h3 {
+          margin: 20px 0 10px;
+          font-size: 17px;
+        }
+        .qm-q {
+          border: 1px solid var(--gipe-line);
+          border-radius: 12px;
+          padding: 12px 14px;
+          margin-bottom: 10px;
+          background: #fffdf9;
+        }
+        .qm-q-head {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .qm-q-num {
+          width: 26px;
+          height: 26px;
+          border-radius: 50%;
+          background: var(--gipe-maroon, #8f211c);
+          color: #fff;
+          font-size: 13px;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .qm-q-type {
+          max-width: 260px;
+        }
+        .qm-q-tools {
+          margin-left: auto;
+          display: flex;
+          gap: 4px;
+        }
+        .qm-icon {
+          border: 1px solid var(--gipe-line);
+          background: #fff;
+          border-radius: 8px;
+          padding: 5px 7px;
+          cursor: pointer;
+          display: inline-flex;
+        }
+        .qm-icon:disabled {
+          opacity: 0.35;
+          cursor: default;
+        }
+        .qm-q-grid {
+          display: grid;
+          grid-template-columns: 220px 1fr;
+          gap: 8px;
+        }
+        .qm-q-options {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px 16px;
+          align-items: center;
+          margin-top: 10px;
+          font-size: 13px;
+        }
+        .qm-check {
+          display: inline-flex;
+          gap: 6px;
+          align-items: center;
+          cursor: pointer;
+        }
+        .qm-cond {
+          display: inline-flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          align-items: center;
+        }
+        .qm-cond .input {
+          width: auto;
+          max-width: 260px;
+          padding: 5px 8px;
+          font-size: 13px;
+        }
+        .qm-error {
+          margin: 12px 0 0;
+          padding: 10px 12px;
+          border-radius: 10px;
+          background: #fdecec;
+          color: #b91c1c;
+          font-size: 14px;
+        }
+        .qm-modal-actions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 8px;
+          margin-top: 16px;
+        }
+        @media (max-width: 720px) {
+          .qm-q-grid {
+            grid-template-columns: 1fr;
+          }
+          .qm-bar-row {
+            grid-template-columns: 1fr 90px;
+          }
+          .qm-bar {
+            display: none;
+          }
+        }
+      `}</style>
+    </main>
+  );
+}
