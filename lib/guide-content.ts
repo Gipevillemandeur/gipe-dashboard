@@ -129,7 +129,15 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 - **Reçus** : le reçu d’adhésion, à cocher adhérent par adhérent. Rien ne part sans un clic, et la date d’envoi est notée.
 - **Historique** : ce qui a été envoyé, et le bouton « Reprendre l’envoi » si le quota du jour a coupé un envoi.
 
-> L’envoi gratuit est limité à 90 e-mails par jour. Au-delà, le reste attend le lendemain dans l’Historique.`,
+> L’envoi gratuit est limité à 90 e-mails par jour. Au-delà, le reste attend le lendemain dans l’Historique.
+
+## Les contacts Gmail (bouton « Contacts Gmail »)
+- Chaque adhérent enregistré (à la main ou par l’import HelloAsso) est ajouté **tout seul** aux contacts Gmail du compte du GIPE (contact@gipevillemandeur.com).
+- Il est rangé dans le groupe **« Adhérents GIPE »** et dans le groupe de la classe de **chacun** de ses enfants (« GIPE – 6A », « GIPE – 4C »…).
+- **Jamais de doublon** : un contact déjà présent (même e-mail, ou déjà relié l’an dernier) est réutilisé et mis à jour.
+- Dans Gmail, taper « Adhérents GIPE » ou « GIPE – 6A » dans **Cci** pour écrire à tout le groupe (en Cci, les familles ne voient pas les adresses des autres).
+- Le bouton **« Contacts Gmail »** montre combien d’adhérents sont dans Gmail ; **« Envoyer vers Gmail »** rattrape ceux qui manquent, **« Tout renvoyer »** remet tout à jour (après un changement de classes, par exemple).
+- À la **clôture**, les groupes de l’année sont supprimés ; les **contacts restent** dans Gmail.`,
   },
   {
     slug: 'tresorerie',
@@ -286,6 +294,7 @@ Dans **Site internet**, on gère ce que voient les parents sur le site du GIPE :
 ## Ce qui est produit
 - Un **bilan annuel en PDF** et un **fichier Excel** des listes.
 - Un dossier **Archives → année** dans le Drive : bilan, Adhérents, Trésorerie, Instances (fiches et documents des réunions).
+- Les **groupes de contacts Gmail** de l’année (« Adhérents GIPE », « GIPE – 6A »…) sont supprimés ; les contacts restent dans Gmail.
 - La nouvelle année démarre avec le **solde** de l’année clôturée.
 
 ## Le ménage automatique
@@ -331,6 +340,9 @@ Une fois l’archivage terminé, le dashboard fait le ménage dans Supabase (la 
 ## « Docs Drive affiche : Google Drive n’est pas connecté »
 - Le Président clique sur **« Connecter Google Drive »** et se connecte avec le compte Google de l’association.
 
+## « Contacts Gmail : le dashboard n’a pas le droit de gérer les contacts »
+- Le Président clique sur **« Reconnecter Google »** dans Docs Drive et accepte **toutes** les autorisations (Drive **et** Contacts).
+
 ## « Je ne vois pas une rubrique du menu »
 - Ton poste n’a pas ce droit : demander au Président de le régler dans Configuration → Membres du bureau.
 
@@ -360,7 +372,7 @@ Une fois l’archivage terminé, le dashboard fait le ménage dans Supabase (la 
 ## Réglages de Vercel (Settings → Environment Variables)
 Ne jamais les montrer ni les copier dans un document partagé :
 - NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY : accès à Supabase.
-- GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET : connexion Google Drive.
+- GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET : connexion Google (Drive et contacts Gmail). Dans Google Cloud, les API **Google Drive** et **People API** doivent être activées.
 - GOOGLE_DRIVE_APPS_SCRIPT_URL, GOOGLE_DRIVE_APPS_SCRIPT_TOKEN : script d’archivage.
 - RESEND_API_KEY, CONSEILS_FROM_EMAIL, CONSEILS_ALLOWED_ORIGIN : app des conseils.
 - CRON_SECRET : nettoyage automatique de l’agenda chaque nuit.

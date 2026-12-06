@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { syncMembershipQuietly } from '@/lib/google-contacts';
 import { logActivity } from '@/lib/activity';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireOfficePermission } from '@/lib/office-auth';
@@ -460,6 +461,13 @@ async function save(request: Request, mode: 'create' | 'update') {
     'Adhérents',
     `a ${mode === 'create' ? 'enregistré' : 'modifié'} l’adhésion de ${lastName.toUpperCase()} ${firstName}`
   );
+
+  // Contacts Gmail (groupe « Adhérents GIPE » + groupes de classes),
+  // après la réponse : l'enregistrement n'attend pas Google.
+  const savedMembershipId =
+    (data as { membershipId?: string } | null)?.membershipId ||
+    (mode === 'update' ? String(body.id) : null);
+  after(() => syncMembershipQuietly(savedMembershipId));
 
   return NextResponse.json(
     { success: true, ...(data as object) },

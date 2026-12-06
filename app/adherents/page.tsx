@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AdherentEmails from '@/components/AdherentEmails';
+import GmailContacts from '@/components/GmailContacts';
 import ReadOnlyBadge from '@/components/ReadOnlyBadge';
 import { useCanEdit } from '@/lib/use-access';
 import {
@@ -14,6 +15,7 @@ import {
   UserCheck,
   Landmark,
   Mail,
+  Contact,
   X,
 } from 'lucide-react';
 
@@ -126,6 +128,7 @@ export default function AdherentsPage() {
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [showEmails, setShowEmails] = useState(false);
+  const [showGmail, setShowGmail] = useState(false);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<AdherentForm>(emptyForm);
@@ -602,6 +605,15 @@ export default function AdherentsPage() {
               >
                 <Mail size={14} />
                 E-mails
+              </button>
+
+              <button
+                className="btn"
+                onClick={() => setShowGmail(true)}
+                title="Contacts Gmail : groupe « Adhérents GIPE » et groupes par classe"
+              >
+                <Contact size={14} />
+                Contacts Gmail
               </button>
 
               <button
@@ -1109,6 +1121,8 @@ export default function AdherentsPage() {
           )}
         </section>
       )}
+
+      {showGmail && canEdit && <GmailContacts onClose={() => setShowGmail(false)} />}
 
       {showEmails && canEdit && (
         <AdherentEmails

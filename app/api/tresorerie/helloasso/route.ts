@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
+import { syncMembershipsQuietly } from '@/lib/google-contacts'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getOfficeAccess, requireOfficePermission } from '@/lib/office-auth'
 import { euros, logActivity } from '@/lib/activity'
@@ -249,6 +250,8 @@ export async function POST(request: Request) {
     const classIds = new Set(context.classes.map((c) => c.id))
 
     const results: { itemId: number; ok: boolean; message: string }[] = []
+    // Adhésions à envoyer vers les contacts Gmail (une à une, après la réponse).
+    const toGmail: string[] = []
     let total = 0
 
     const remember = async (row: PreviewRow, item: HaItem, status: string, membershipId: string | null, transactionId: string | null) => {
@@ -376,6 +379,7 @@ export async function POST(request: Request) {
 
           if (rpcError) throw new Error(rpcMessage(rpcError.message))
           await remember(row, item, 'imported', membershipId as string, null)
+          toGmail.push(membershipId as string)
           total += item.amount
           results.push({ itemId, ok: true, message: `${name} : paiement de ${euros(item.amount)} ajouté à l’adhésion.` })
           continue
@@ -435,6 +439,7 @@ export async function POST(request: Request) {
         }
 
         await remember(row, item, 'imported', membershipId, null)
+        if (membershipId) toGmail.push(membershipId)
         total += item.amount
         results.push({
           itemId,
@@ -454,6 +459,8 @@ export async function POST(request: Request) {
     }
 
     const done = results.filter((r) => r.ok).length
+
+    if (toGmail.length > 0) after(() => syncMembershipsQuietly(toGmail))
 
     if (done > 0) {
       await logActivity(

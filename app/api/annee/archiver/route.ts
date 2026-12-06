@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { deleteYearGroups } from '@/lib/google-contacts';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   buildAnnualReport,
@@ -133,6 +134,7 @@ export async function GET(request: Request) {
       { key: 'adherents', label: 'Adhérents (PDF + Excel)' },
       { key: 'tresorerie', label: 'Trésorerie (PDF + Excel)' },
       { key: 'justificatifs', label: 'Justificatifs de la trésorerie' },
+      { key: 'contacts', label: 'Groupes de contacts Gmail de l’année (supprimés, les contacts restent)' },
       ...report.meetings.map((m) => ({
         key: `meeting:${m.id}`,
         label: `Instance : ${m.date.split('-').reverse().join('/')} – ${m.type} – ${m.subject}`,
@@ -305,6 +307,23 @@ export async function POST(request: Request) {
           },
           { status: 502 }
         );
+      }
+    } else if (step === 'contacts') {
+      /*
+       * Groupes Gmail « Adhérents GIPE », « GIPE – 6A »… de l'année :
+       * supprimés (les contacts restent dans Gmail).
+       */
+      try {
+        await deleteYearGroups(admin, yearId)
+      } catch (contactsError) {
+        return NextResponse.json(
+          {
+            error: `Groupes Gmail non supprimés : ${
+              contactsError instanceof Error ? contactsError.message : 'erreur Google.'
+            } Relance l’archivage une fois le problème réglé.`,
+          },
+          { status: 502 }
+        )
       }
     } else if (step.startsWith('meeting:')) {
       const meetingId = step.slice('meeting:'.length);

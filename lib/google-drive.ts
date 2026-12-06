@@ -5,17 +5,22 @@ type GoogleTokenResponse = {
   access_token?: string
   expires_in?: number
   token_type?: string
+  scope?: string
   error?: string
   error_description?: string
 }
 
 /*
  * Droits demandés à Google lors de la connexion :
- * accès complet au Drive de l'association + adresse e-mail
+ * accès complet au Drive de l'association, aux contacts Gmail
+ * (groupes « Adhérents GIPE », « GIPE – 6A »…) + adresse e-mail
  * du compte (pour afficher quel compte est relié).
  */
+export const GOOGLE_CONTACTS_SCOPE = 'https://www.googleapis.com/auth/contacts'
+
 export const GOOGLE_DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive',
+  GOOGLE_CONTACTS_SCOPE,
   'https://www.googleapis.com/auth/userinfo.email',
 ]
 
@@ -145,6 +150,14 @@ export async function getDriveConnectionInfo(): Promise<{
  * de la connexion Drive de l'association.
  */
 export async function getGoogleAccessToken() {
+  return (await getGoogleAccess()).accessToken
+}
+
+/*
+ * Jeton + droits accordés par Google (pour savoir si
+ * l'accès aux contacts a bien été donné).
+ */
+export async function getGoogleAccess(): Promise<{ accessToken: string; scopes: string[] }> {
   const connection =
     await getGoogleDriveConnection()
 
@@ -212,7 +225,10 @@ export async function getGoogleAccessToken() {
     )
   }
 
-  return tokenData.access_token
+  return {
+    accessToken: tokenData.access_token,
+    scopes: String(tokenData.scope || '').split(/\s+/).filter(Boolean),
+  }
 }
 
 /*
