@@ -86,6 +86,37 @@ export async function GET(request: Request) {
     const id = url.searchParams.get('id')
     const classId = url.searchParams.get('classId')
 
+    /*
+     * Bilan général : pour chaque question à choix, les pourcentages
+     * de tout le collège, puis classe par classe (sans aucun nom d'élève).
+     */
+    if (id && url.searchParams.get('bilan')) {
+      const [{ data: survey, error: surveyError }, { data: rows, error: rowsError }, classes] = await Promise.all([
+        admin.from('gipe_surveys').select('id, title, questions').eq('id', id).eq('school_year_id', year.id).maybeSingle(),
+        admin.from('gipe_survey_responses').select('class_id, answers, created_at').eq('survey_id', id),
+        yearClasses(admin, year.id),
+      ])
+      if (surveyError || rowsError) throw new Error(surveyError?.message || rowsError?.message)
+      if (!survey) return fail('Questionnaire introuvable.', 404)
+
+      // Toutes les questions à choix, même celles qui ne vont pas dans l'e-mail (ex. « adhérent ? »).
+      const choiceQuestions = (((survey as any).questions || []) as Question[])
+        .filter((q) => q.type === 'single')
+        .map((q) => ({ ...q, summary: true }))
+      const all = ((rows || []) as any[]).map((r) => ({ studentName: null, answers: r.answers || {}, createdAt: r.created_at, classId: r.class_id }))
+
+      return NextResponse.json({
+        count: all.length,
+        overall: buildSynthesis(choiceQuestions, all).choices,
+        classes: classes
+          .map((c) => {
+            const mine = all.filter((r) => r.classId === c.id)
+            return { id: c.id, name: c.name, count: mine.length, choices: buildSynthesis(choiceQuestions, mine).choices }
+          })
+          .filter((c) => c.count > 0),
+      })
+    }
+
     /* Réponses d'une classe + synthèse */
     if (id && classId) {
       // classId = 'all' → toutes les réponses (export tableur)

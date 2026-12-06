@@ -7,6 +7,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BarChart3,
   Check,
   ClipboardList,
   Copy,
@@ -46,6 +47,8 @@ type Survey = {
   byClass: Record<string, number>;
 };
 type ClassItem = { id: string; name: string };
+type Choice = Synthesis['choices'][number];
+type Bilan = { count: number; overall: Choice[]; classes: { id: string; name: string; count: number; choices: Choice[] }[] };
 type ResponseItem = { id: string; className?: string; studentName: string | null; answers: Record<string, string>; createdAt: string };
 
 function stateBadge(survey: Survey) {
@@ -109,6 +112,9 @@ export default function QuestionnairePage() {
   const [openResponse, setOpenResponse] = useState<string | null>(null);
 
   const [confirmDelete, setConfirmDelete] = useState<Survey | null>(null);
+
+  const [bilanOf, setBilanOf] = useState<Survey | null>(null);
+  const [bilan, setBilan] = useState<Bilan | null>(null);
 
   async function load() {
     setLoading(true);
@@ -332,7 +338,44 @@ export default function QuestionnairePage() {
     }
   }
 
+  async function openBilan(survey: Survey) {
+    setViewing(null);
+    setBilanOf(survey);
+    setBilan(null);
+    try {
+      setBilan(await call('GET', undefined, `?id=${encodeURIComponent(survey.id)}&bilan=1`));
+      setTimeout(() => document.getElementById('qm-bilan')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Bilan impossible.');
+      setBilanOf(null);
+    }
+  }
+
+  function exportBilan() {
+    if (!bilan || !bilanOf) return;
+    const lines: string[] = [];
+    for (const question of bilan.overall) {
+      lines.push(csvCell(question.label));
+      lines.push(['Classe', 'Réponses', ...question.options.map((o) => o.label)].map(csvCell).join(';'));
+      lines.push(['Tout le collège', question.total, ...question.options.map((o) => `${o.percent} %`)].map(csvCell).join(';'));
+      for (const cls of bilan.classes) {
+        const mine = cls.choices.find((c) => c.label === question.label);
+        if (!mine) continue;
+        lines.push([cls.name, mine.total, ...mine.options.map((o) => `${o.percent} %`)].map(csvCell).join(';'));
+      }
+      lines.push('');
+    }
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Bilan - ${bilanOf.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'questionnaire'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   function openResponses(survey: Survey) {
+    setBilanOf(null);
     setViewing(survey);
     const first = classes.find((c) => (survey.byClass[c.id] || 0) > 0);
     // Sans question « Classe » (ex. sondage cantine) : toutes les réponses d'un coup.
@@ -534,6 +577,10 @@ export default function QuestionnairePage() {
                 </a>
                 {survey.total > 0 && (
                   <>
+                    <button type="button" className="btn" onClick={() => openBilan(survey)}>
+                      <BarChart3 size={14} />
+                      Bilan
+                    </button>
                     <button type="button" className="btn" onClick={() => openResponses(survey)}>
                       <ClipboardList size={14} />
                       Réponses
@@ -581,6 +628,81 @@ export default function QuestionnairePage() {
           ))}
         </div>
       </section>
+
+      {/* ---------------------- Bilan général ---------------------- */}
+      {bilanOf && (
+        <section id="qm-bilan" className="card section-card" style={{ marginTop: 18 }}>
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Bilan général – {bilanOf.title}</h2>
+              <p className="section-sub">
+                Pourcentages de tout le collège, puis classe par classe (sans nom d’élève).
+                {bilan ? ` ${bilan.count} réponse${bilan.count > 1 ? 's' : ''} en tout.` : ''}
+              </p>
+            </div>
+            <div className="qm-item-actions">
+              {bilan && bilan.overall.length > 0 && (
+                <button type="button" className="btn" onClick={exportBilan}>
+                  <Download size={14} />
+                  Tableur du bilan
+                </button>
+              )}
+              <button type="button" className="btn" onClick={() => setBilanOf(null)}>
+                <X size={14} />
+                Fermer
+              </button>
+            </div>
+          </div>
+
+          {!bilan && <p className="qm-muted">Chargement…</p>}
+          {bilan && bilan.overall.length === 0 && <p className="qm-muted">Aucune question à choix n’a encore de réponse.</p>}
+
+          {bilan?.overall.map((question) => (
+            <div key={question.label} className="qm-bilan-block">
+              <p className="qm-synth-q">{question.label}</p>
+              <div className="qm-table-wrap">
+                <table className="qm-bilan">
+                  <thead>
+                    <tr>
+                      <th>Classe</th>
+                      {question.options.map((o) => (
+                        <th key={o.label}>{o.label}</th>
+                      ))}
+                      <th>Réponses</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="qm-bilan-total">
+                      <td>Tout le collège</td>
+                      {question.options.map((o) => (
+                        <td key={o.label} style={{ background: `rgba(143, 33, 28, ${(o.percent / 100) * 0.35})` }}>
+                          {o.percent} %
+                        </td>
+                      ))}
+                      <td>{question.total}</td>
+                    </tr>
+                    {bilan.classes.map((cls) => {
+                      const mine = cls.choices.find((c) => c.label === question.label);
+                      if (!mine) return null;
+                      return (
+                        <tr key={cls.id}>
+                          <td>{cls.name}</td>
+                          {mine.options.map((o) => (
+                            <td key={o.label} style={{ background: `rgba(143, 33, 28, ${(o.percent / 100) * 0.35})` }}>
+                              {o.percent} %
+                            </td>
+                          ))}
+                          <td>{mine.total}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* ---------------------- Réponses d'une classe ---------------------- */}
       {viewing && (
@@ -1136,6 +1258,43 @@ export default function QuestionnairePage() {
         .qm-bar-value {
           text-align: right;
           white-space: nowrap;
+        }
+        .qm-bilan-block {
+          margin-bottom: 22px;
+        }
+        .qm-table-wrap {
+          overflow-x: auto;
+          border: 1px solid var(--gipe-line);
+          border-radius: 10px;
+        }
+        .qm-bilan {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 13px;
+        }
+        .qm-bilan th,
+        .qm-bilan td {
+          padding: 7px 10px;
+          border-bottom: 1px solid #f1e8e0;
+          text-align: center;
+          white-space: nowrap;
+        }
+        .qm-bilan th {
+          background: #faf5f0;
+          font-weight: 700;
+          white-space: normal;
+          min-width: 90px;
+          vertical-align: bottom;
+        }
+        .qm-bilan th:first-child,
+        .qm-bilan td:first-child {
+          text-align: left;
+          font-weight: 700;
+          min-width: 0;
+        }
+        .qm-bilan-total td {
+          font-weight: 700;
+          border-bottom: 2px solid #d9c9bb;
         }
         .qm-response {
           border: 1px solid var(--gipe-line);
