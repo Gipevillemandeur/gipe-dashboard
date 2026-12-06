@@ -708,6 +708,11 @@ export default function QuestionnairePage() {
             />
 
             <h3 className="qm-h3">Questions</h3>
+            <p className="qm-muted qm-small" style={{ marginTop: -4 }}>
+              Par défaut, chaque question est posée à tous les parents. Coche « Seulement selon une réponse précédente » pour
+              une question qui dépend d’une réponse (ex. « Souhaitez-vous adhérer ? » seulement si le parent a répondu « Non » à
+              « êtes-vous adhérent ? »). On ne peut dépendre que d’une question à choix placée avant.
+            </p>
 
             {editing.questions.map((q, index) => {
               const fixed = q.type === 'student' || q.type === 'class';
@@ -735,6 +740,11 @@ export default function QuestionnairePage() {
                         </option>
                       ))}
                     </select>
+                    {target && (
+                      <span className="qm-cond-badge" title="Question posée seulement selon une réponse précédente">
+                        si « {q.showIf?.equals} » à la question {editing.questions.indexOf(target) + 1}
+                      </span>
+                    )}
                     <div className="qm-q-tools">
                       <button type="button" className="qm-icon" onClick={() => moveQuestion(index, -1)} disabled={index === 0} title="Monter">
                         <ArrowUp size={15} />
@@ -813,44 +823,61 @@ export default function QuestionnairePage() {
                       </label>
                     )}
                     {!fixed && earlier.length > 0 && (
-                      <span className="qm-cond">
-                        Afficher seulement si
-                        <select
-                          className="input"
-                          value={q.showIf?.question || ''}
+                      <label className="qm-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(target)}
                           onChange={(e) => {
-                            const found = earlier.find((s) => s.id === e.target.value);
+                            // Par défaut : la question à choix juste avant celle-ci.
+                            const closest = earlier[earlier.length - 1];
                             updateQuestion(index, {
-                              showIf: found ? { question: found.id, equals: found.options?.[0] || '' } : null,
+                              showIf: e.target.checked && closest ? { question: closest.id, equals: closest.options?.find(Boolean) || '' } : null,
                             });
                           }}
+                        />
+                        Seulement selon une réponse précédente
+                      </label>
+                    )}
+                  </div>
+
+                  {!fixed && target && (
+                    <div className="qm-cond">
+                      <div className="qm-cond-line">
+                        Cette question n’apparaît que si le parent a répondu
+                        <select
+                          className="input"
+                          value={q.showIf?.equals || ''}
+                          onChange={(e) => updateQuestion(index, { showIf: { question: target.id, equals: e.target.value } })}
                         >
-                          <option value="">(toujours)</option>
-                          {earlier.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label.length > 50 ? `${s.label.slice(0, 50)}…` : s.label}
+                          {(target.options || []).filter(Boolean).map((o) => (
+                            <option key={o} value={o}>
+                              « {o} »
                             </option>
                           ))}
                         </select>
-                        {target && (
-                          <>
-                            =
-                            <select
-                              className="input"
-                              value={q.showIf?.equals || ''}
-                              onChange={(e) => updateQuestion(index, { showIf: { question: target.id, equals: e.target.value } })}
-                            >
-                              {(target.options || []).filter(Boolean).map((o) => (
-                                <option key={o} value={o}>
-                                  {o}
-                                </option>
-                              ))}
-                            </select>
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </div>
+                      </div>
+                      <div className="qm-cond-line">
+                        à la question
+                        <select
+                          className="input qm-cond-question"
+                          value={target.id}
+                          onChange={(e) => {
+                            const found = earlier.find((s) => s.id === e.target.value);
+                            if (found) updateQuestion(index, { showIf: { question: found.id, equals: found.options?.find(Boolean) || '' } });
+                          }}
+                        >
+                          {earlier.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {editing.questions.indexOf(s) + 1}. {s.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="qm-muted qm-small" style={{ margin: 0 }}>
+                        Sinon, elle est cachée et le parent passe à la suite.
+                      </p>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1211,16 +1238,41 @@ export default function QuestionnairePage() {
           cursor: pointer;
         }
         .qm-cond {
-          display: inline-flex;
+          margin-top: 10px;
+          padding: 10px 12px;
+          border-radius: 10px;
+          background: #eef4ff;
+          border: 1px solid #d3e0f7;
+          display: grid;
+          gap: 8px;
+          font-size: 14px;
+        }
+        .qm-cond-line {
+          display: flex;
           flex-wrap: wrap;
-          gap: 6px;
+          gap: 8px;
           align-items: center;
         }
         .qm-cond .input {
           width: auto;
+          max-width: 100%;
+          padding: 6px 8px;
+          font-size: 14px;
+        }
+        .qm-cond .qm-cond-question {
+          flex: 1 1 320px;
+          min-width: 0;
+        }
+        .qm-cond-badge {
+          font-size: 12px;
+          padding: 3px 8px;
+          border-radius: 999px;
+          background: #eef4ff;
+          color: #1e4fa3;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
           max-width: 260px;
-          padding: 5px 8px;
-          font-size: 13px;
         }
         .qm-error {
           margin: 12px 0 0;
@@ -1237,6 +1289,12 @@ export default function QuestionnairePage() {
           margin-top: 16px;
         }
         @media (max-width: 720px) {
+          .qm-cond-badge {
+            display: none;
+          }
+          .qm-cond .qm-cond-question {
+            flex-basis: 100%;
+          }
           .qm-q-grid {
             grid-template-columns: 1fr;
           }
