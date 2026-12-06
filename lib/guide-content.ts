@@ -95,11 +95,13 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 
 ## Le questionnaire des parents (avant les conseils)
 - **Scolarité → Questionnaire parents** remplace le Google Form « Préparation conseil de classe ».
-- **Créer** : donner un titre (ex. « Préparation conseil 2e trimestre »). Le questionnaire reprend les questions du précédent ; il est d’abord en **brouillon** (les parents ne le voient pas).
+- **Créer** : donner un titre (ex. « Préparation conseil 2e trimestre »), une **date de début** et, si on veut, une **date de fin**. Le questionnaire reprend les questions du précédent ; il est d’abord en **brouillon** (les parents ne le voient pas).
 - **Questions** : modifier les intitulés, ajouter, supprimer, monter/descendre une question. « Afficher seulement si » permet de faire comme dans Google Form (ex. « Souhaitez-vous adhérer ? » seulement si le parent n’est pas adhérent).
 - **Ouvrir** puis **Copier le lien** : coller le lien dans un message aux parents (e-mail, Pronote, WhatsApp…). Les parents répondent **sans compte**, depuis leur téléphone.
 - **Réponses** : nombre de réponses par classe, synthèse (pourcentages et remarques) et réponses une par une. Une réponse en double se supprime. **Tableur** télécharge toutes les réponses (s’ouvre dans Excel).
-- **Fermer** le questionnaire quand les conseils commencent.
+- Les parents peuvent répondre **du jour de début au jour de fin inclus** : avant, ils voient « ouvrira le … » ; après, le questionnaire se ferme tout seul (« Terminé »). On peut aussi le **Fermer** à la main.
+- **Supprimer** : une fois les remarques envoyées aux parents du conseil, supprimer le questionnaire. Tout est effacé (questions, réponses, historique des envois) : **rien n’est gardé en archive**. Un message prévient s’il reste des classes pas encore envoyées.
+- À la clôture de l’année, les questionnaires restants sont supprimés aussi.
 - Les noms des élèves sont réservés aux parents délégués : en séance, tout reste anonyme.
 
 ## Envoyer le code et les remarques aux parents du conseil

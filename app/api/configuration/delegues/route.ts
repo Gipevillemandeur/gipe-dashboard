@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getOfficeAccess, type OfficeAccess } from '@/lib/office-auth'
 import { logActivity } from '@/lib/activity'
 import { DAILY_LIMIT, EMAIL_PATTERN, isEmailConfigured, quotaDayStart, sendBatch } from '@/lib/email'
-import { buildSynthesis, type Question } from '@/lib/survey'
+import { buildSynthesis, surveyState, type Question } from '@/lib/survey'
 import { conseilEmail } from '@/lib/survey-email'
 
 /*
@@ -35,6 +35,7 @@ async function guard(write: boolean): Promise<OfficeAccess | NextResponse> {
 
 function handle(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message : ''
+  if (/starts_on|ends_on/.test(message)) return fail('Lance d’abord migration_questionnaire_v2.sql dans Supabase.', 500)
   if (/gipe_survey|gipe_class_delegates|recipient_count/.test(message)) {
     return fail('Lance d’abord migration_questionnaire_v1.sql dans Supabase.', 500)
   }
@@ -119,7 +120,7 @@ export async function GET() {
         .neq('council_participation', 'no'),
       admin
         .from('gipe_surveys')
-        .select('id, title, status, created_at')
+        .select('id, title, status, starts_on, ends_on, created_at')
         .eq('school_year_id', year.id)
         .order('created_at', { ascending: false }),
       classIds.length
@@ -178,7 +179,7 @@ export async function GET() {
       appUrl: APP_URL,
       emailReady: isEmailConfigured(),
       quota: { limit: DAILY_LIMIT, remaining: Math.max(0, DAILY_LIMIT - today) },
-      surveys: surveys.map((s) => ({ id: s.id, title: s.title, status: s.status, byClass: counts.get(s.id) || {} })),
+      surveys: surveys.map((s) => ({ id: s.id, title: s.title, status: surveyState(s), byClass: counts.get(s.id) || {} })),
       classes: classes.map((c) => {
         const send = lastSend.get(c.id)
         return {

@@ -20,7 +20,7 @@ type ClassRow = {
   volunteers: Volunteer[];
   lastSend: { at: string; to: string; responses: number; by: string | null } | null;
 };
-type Survey = { id: string; title: string; status: 'draft' | 'open' | 'closed'; byClass: Record<string, number> };
+type Survey = { id: string; title: string; status: 'draft' | 'scheduled' | 'open' | 'ended' | 'closed'; byClass: Record<string, number> };
 type Data = {
   schoolYear: string | null;
   appUrl: string;
@@ -222,7 +222,11 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
             {data.surveys.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.title}
-                {s.status === 'open' ? ' (ouvert)' : s.status === 'closed' ? ' (fermé)' : ' (brouillon)'}
+                {
+                  { open: ' (ouvert)', closed: ' (fermé)', ended: ' (terminé)', scheduled: ' (programmé)', draft: ' (brouillon)' }[
+                    s.status
+                  ]
+                }
               </option>
             ))}
           </select>

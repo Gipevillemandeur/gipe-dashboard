@@ -37,6 +37,7 @@ export default function QuestionnairePage({ params }: { params: Promise<{ token:
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'closed' | 'error' | 'sent'>('loading');
   const [message, setMessage] = useState('');
+  const [closedText, setClosedText] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [trap, setTrap] = useState('');
   const [sending, setSending] = useState(false);
@@ -49,6 +50,7 @@ export default function QuestionnairePage({ params }: { params: Promise<{ token:
         if (!response.ok) throw new Error(data?.error || 'Questionnaire introuvable.');
         if (data.closed) {
           setMessage(data.title || '');
+          setClosedText(data.message || 'Ce questionnaire est fermé pour le moment. Merci de votre intérêt !');
           setState('closed');
           return;
         }
@@ -142,7 +144,7 @@ export default function QuestionnairePage({ params }: { params: Promise<{ token:
         {state === 'closed' && (
           <section className="qp-card">
             <h1>{message || 'Questionnaire'}</h1>
-            <p>Ce questionnaire est fermé pour le moment. Merci de votre intérêt !</p>
+            <p>{closedText}</p>
           </section>
         )}
 

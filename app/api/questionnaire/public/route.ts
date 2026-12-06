@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { validateSubmission, type Question } from '@/lib/survey'
+import { frenchDate, surveyState, validateSubmission, type Question } from '@/lib/survey'
 
 /*
  * QUESTIONNAIRE DES PARENTS — accès public (sans compte)
@@ -28,7 +28,7 @@ async function loadSurvey(token: string) {
   const admin = createAdminClient()
   const { data, error } = await admin
     .from('gipe_surveys')
-    .select('id, school_year_id, title, intro, questions, status')
+    .select('id, school_year_id, title, intro, questions, status, starts_on, ends_on')
     .eq('public_token', token)
     .maybeSingle()
 
@@ -60,8 +60,18 @@ export async function GET(request: Request) {
     const { admin, survey } = await loadSurvey(token)
     if (!survey) return json({ error: 'Ce questionnaire n’existe pas (ou plus).' }, 404)
 
-    if (survey.status !== 'open') {
-      return json({ closed: true, title: survey.title, status: survey.status })
+    const state = surveyState(survey)
+    if (state !== 'open') {
+      return json({
+        closed: true,
+        title: survey.title,
+        message:
+          state === 'scheduled'
+            ? `Ce questionnaire ouvrira le ${frenchDate(survey.starts_on)}.`
+            : state === 'ended'
+              ? `Ce questionnaire est terminé depuis le ${frenchDate(survey.ends_on)}. Merci de votre intérêt !`
+              : 'Ce questionnaire est fermé pour le moment. Merci de votre intérêt !',
+      })
     }
 
     return json({
@@ -87,7 +97,9 @@ export async function POST(request: Request) {
   try {
     const { admin, survey } = await loadSurvey(token)
     if (!survey) return json({ error: 'Ce questionnaire n’existe pas (ou plus).' }, 404)
-    if (survey.status !== 'open') return json({ error: 'Ce questionnaire est fermé : merci, mais les réponses ne sont plus prises.' }, 409)
+    if (surveyState(survey) !== 'open') {
+      return json({ error: 'Ce questionnaire n’est pas ouvert en ce moment : votre réponse n’a pas pu être prise.' }, 409)
+    }
 
     // Limite simple : pas plus de 15 réponses par heure depuis le même accès internet.
     const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'inconnu'

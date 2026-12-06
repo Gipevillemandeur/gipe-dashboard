@@ -135,6 +135,7 @@ export async function GET(request: Request) {
       { key: 'tresorerie', label: 'Trésorerie (PDF + Excel)' },
       { key: 'justificatifs', label: 'Justificatifs de la trésorerie' },
       { key: 'contacts', label: 'Groupes de contacts Gmail de l’année (supprimés, les contacts restent)' },
+      { key: 'questionnaires', label: 'Questionnaires parents de l’année (supprimés, rien n’est gardé)' },
       ...report.meetings.map((m) => ({
         key: `meeting:${m.id}`,
         label: `Instance : ${m.date.split('-').reverse().join('/')} – ${m.type} – ${m.subject}`,
@@ -324,6 +325,23 @@ export async function POST(request: Request) {
           },
           { status: 502 }
         )
+      }
+    } else if (step === 'questionnaires') {
+      /*
+       * Questionnaires parents de l'année : supprimés avec leurs réponses
+       * et l'historique des envois (aucune archive, comme demandé).
+       */
+      const { error: surveysError } = await admin
+        .from('gipe_surveys')
+        .delete()
+        .eq('school_year_id', yearId);
+
+      // Table absente (SQL du questionnaire pas lancé) : rien à supprimer.
+      if (surveysError && !/gipe_surveys/.test(surveysError.message)) {
+        return NextResponse.json(
+          { error: `Questionnaires non supprimés : ${surveysError.message}` },
+          { status: 500 }
+        );
       }
     } else if (step.startsWith('meeting:')) {
       const meetingId = step.slice('meeting:'.length);

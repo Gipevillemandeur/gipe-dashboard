@@ -383,3 +383,53 @@ export function buildSynthesis(questions: Question[], responses: ResponseRow[]):
 
   return { count: responses.length, choices, texts, callbacks }
 }
+
+/* ------------------------------------------------------------------ */
+/* Dates d'ouverture (heure de Paris)                                  */
+/* ------------------------------------------------------------------ */
+
+export type SurveyState = 'draft' | 'scheduled' | 'open' | 'ended' | 'closed'
+
+// Date du jour à Paris, au format AAAA-MM-JJ.
+export function parisToday(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(now)
+}
+
+/*
+ * État réel du questionnaire :
+ * - brouillon / fermé : choisi à la main ;
+ * - ouvert : les parents répondent du jour de début au jour de fin inclus.
+ */
+export function surveyState(
+  survey: { status: string; starts_on?: string | null; ends_on?: string | null },
+  today = parisToday()
+): SurveyState {
+  if (survey.status === 'draft') return 'draft'
+  if (survey.status === 'closed') return 'closed'
+  if (survey.starts_on && today < survey.starts_on) return 'scheduled'
+  if (survey.ends_on && today > survey.ends_on) return 'ended'
+  return 'open'
+}
+
+export function frenchDate(value: string | null | undefined) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
+  const [y, m, d] = value.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+// Contrôle « début / fin » envoyés par l'écran. undefined = pas touché.
+export function checkDates(startsOn: unknown, endsOn: unknown):
+  | { startsOn?: string | null; endsOn?: string | null }
+  | { error: string } {
+  const read = (value: unknown) => {
+    if (value === undefined) return undefined
+    const text = String(value ?? '').trim()
+    if (!text) return null
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) ? text : 'invalid'
+  }
+  const s = read(startsOn)
+  const e = read(endsOn)
+  if (s === 'invalid' || e === 'invalid') return { error: 'Date non valable.' }
+  if (s && e && e < s) return { error: 'La date de fin doit être après la date de début.' }
+  return { startsOn: s, endsOn: e }
+}

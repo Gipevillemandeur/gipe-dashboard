@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useCanEdit } from '@/lib/use-access';
 import ReadOnlyBadge from '@/components/ReadOnlyBadge';
-import { QUESTION_TYPES, type Question, type QuestionType, type Synthesis } from '@/lib/survey';
+import { QUESTION_TYPES, frenchDate, parisToday, type Question, type QuestionType, type SurveyState, type Synthesis } from '@/lib/survey';
 
 /*
  * Scolarité → Questionnaire parents
@@ -35,6 +35,10 @@ type Survey = {
   intro: string;
   questions: Question[];
   status: 'draft' | 'open' | 'closed';
+  state: SurveyState;
+  startsOn: string | null;
+  endsOn: string | null;
+  sentClasses: string[];
   token: string;
   createdAt: string;
   total: number;
@@ -43,11 +47,25 @@ type Survey = {
 type ClassItem = { id: string; name: string };
 type ResponseItem = { id: string; className?: string; studentName: string | null; answers: Record<string, string>; createdAt: string };
 
-const STATUS: Record<Survey['status'], { label: string; className: string }> = {
-  draft: { label: 'Brouillon', className: 'badge' },
-  open: { label: 'Ouvert aux parents', className: 'badge badge-ok' },
-  closed: { label: 'Fermé', className: 'badge badge-warn' },
-};
+function stateBadge(survey: Survey) {
+  switch (survey.state) {
+    case 'scheduled':
+      return { label: `Programmé : ouvre le ${frenchDate(survey.startsOn)}`, className: 'badge badge-info' };
+    case 'open':
+      return { label: survey.endsOn ? `Ouvert jusqu’au ${frenchDate(survey.endsOn)}` : 'Ouvert aux parents', className: 'badge badge-ok' };
+    case 'ended':
+      return { label: `Terminé le ${frenchDate(survey.endsOn)}`, className: 'badge badge-warn' };
+    case 'closed':
+      return { label: 'Fermé', className: 'badge badge-warn' };
+    default:
+      return { label: 'Brouillon', className: 'badge' };
+  }
+}
+
+// Classes qui ont des réponses mais n'ont pas encore reçu l'e-mail « remarques + code ».
+function notSent(survey: Survey, classes: ClassItem[]) {
+  return classes.filter((c) => survey.byClass[c.id] && !survey.sentClasses.includes(c.id));
+}
 
 function dateTime(value: string) {
   return new Date(value).toLocaleString('fr-FR', {
@@ -76,6 +94,8 @@ export default function QuestionnairePage() {
   const [busy, setBusy] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
+  const [newStart, setNewStart] = useState(() => parisToday());
+  const [newEnd, setNewEnd] = useState('');
   const [editing, setEditing] = useState<Survey | null>(null);
   const [editError, setEditError] = useState('');
 
@@ -127,8 +147,9 @@ export default function QuestionnairePage() {
     setMessage('');
     setError('');
     try {
-      const data = await call('POST', { action: 'create', title: newTitle });
+      const data = await call('POST', { action: 'create', title: newTitle, startsOn: newStart, endsOn: newEnd });
       setNewTitle('');
+      setNewEnd('');
       const list = await load();
       const created = list.find((s) => s.id === data.id);
       setMessage('Questionnaire créé (en brouillon). Vérifie les questions, puis ouvre-le aux parents.');
@@ -148,7 +169,9 @@ export default function QuestionnairePage() {
       await call('PUT', { id: survey.id, status });
       await load();
       setMessage(
-        status === 'open'
+        status === 'open' && survey.startsOn && survey.startsOn > parisToday()
+          ? `Questionnaire programmé : les parents pourront répondre à partir du ${frenchDate(survey.startsOn)}. Tu peux déjà copier le lien.`
+          : status === 'open'
           ? 'Questionnaire ouvert : copie le lien et envoie-le aux parents.'
           : status === 'closed'
             ? 'Questionnaire fermé : les parents ne peuvent plus répondre.'
@@ -252,7 +275,14 @@ export default function QuestionnairePage() {
     setBusy(true);
     setEditError('');
     try {
-      await call('PUT', { id: editing.id, title: editing.title, intro: editing.intro, questions: editing.questions });
+      await call('PUT', {
+        id: editing.id,
+        title: editing.title,
+        intro: editing.intro,
+        questions: editing.questions,
+        startsOn: editing.startsOn || '',
+        endsOn: editing.endsOn || '',
+      });
       setEditing(null);
       await load();
       setMessage('Questionnaire enregistré.');
@@ -366,20 +396,32 @@ export default function QuestionnairePage() {
           </h2>
           <p className="section-sub">
             Il reprend les questions du dernier questionnaire (ou le modèle « Préparation conseil de classe »). Il est créé en
-            brouillon : les parents ne le voient qu’une fois ouvert.
+            brouillon : vérifie les questions, puis clique sur « Ouvrir ». Les parents pourront répondre du jour de début au
+            jour de fin inclus ; après, il se ferme tout seul.
           </p>
           <div className="qm-create">
-            <input
-              className="input"
-              placeholder="Ex. : Préparation conseil de classe 2e trimestre"
-              value={newTitle}
-              maxLength={160}
-              onChange={(e) => setNewTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && newTitle.trim()) create();
-              }}
-            />
-            <button type="button" className="btn btn-primary" onClick={create} disabled={busy || !newTitle.trim()}>
+            <div className="qm-field qm-grow">
+              <label className="qm-label">Titre</label>
+              <input
+                className="input"
+                placeholder="Ex. : Préparation conseil de classe 2e trimestre"
+                value={newTitle}
+                maxLength={160}
+                onChange={(e) => setNewTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && newTitle.trim()) create();
+                }}
+              />
+            </div>
+            <div className="qm-field">
+              <label className="qm-label">Début</label>
+              <input className="input" type="date" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
+            </div>
+            <div className="qm-field">
+              <label className="qm-label">Fin (facultatif)</label>
+              <input className="input" type="date" value={newEnd} min={newStart || undefined} onChange={(e) => setNewEnd(e.target.value)} />
+            </div>
+            <button type="button" className="btn btn-primary qm-create-btn" onClick={create} disabled={busy || !newTitle.trim()}>
               <Plus size={14} />
               Créer
             </button>
@@ -402,11 +444,15 @@ export default function QuestionnairePage() {
               <div className="qm-item-main">
                 <div className="qm-item-title">
                   <strong>{survey.title}</strong>
-                  <span className={STATUS[survey.status].className}>{STATUS[survey.status].label}</span>
+                  <span className={stateBadge(survey).className}>{stateBadge(survey).label}</span>
                 </div>
                 <div className="qm-muted qm-small">
                   {survey.total} réponse{survey.total > 1 ? 's' : ''} · {survey.questions.filter((q) => q.type !== 'info').length} questions · créé le{' '}
                   {dateTime(survey.createdAt)}
+                  {survey.state === 'scheduled' && survey.endsOn ? ` · jusqu’au ${frenchDate(survey.endsOn)}` : ''}
+                  {survey.state === 'draft' && (survey.startsOn || survey.endsOn)
+                    ? ` · prévu ${survey.startsOn ? `du ${frenchDate(survey.startsOn)}` : ''}${survey.endsOn ? ` au ${frenchDate(survey.endsOn)}` : ''}`
+                    : ''}
                 </div>
                 {survey.total > 0 && (
                   <div className="qm-chips">
@@ -419,10 +465,25 @@ export default function QuestionnairePage() {
                       ))}
                   </div>
                 )}
+                {(survey.state === 'ended' || survey.state === 'closed') && canEdit && (
+                  <div className="qm-done">
+                    {notSent(survey, classes).length === 0 ? (
+                      <>
+                        <Check size={14} /> {survey.total > 0 ? 'Remarques envoyées à toutes les classes qui ont répondu : ' : ''}
+                        tu peux supprimer ce questionnaire (rien n’est gardé).
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle size={14} /> Pas encore envoyé aux parents du conseil :{' '}
+                        {notSent(survey, classes).map((c) => c.name).join(', ')} (Configuration → Classes).
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="qm-item-actions">
-                {survey.status === 'open' && (
+                {(survey.state === 'open' || survey.state === 'scheduled') && (
                   <button type="button" className="btn btn-primary" onClick={() => copyLink(survey)}>
                     <Copy size={14} />
                     Copier le lien
@@ -450,10 +511,10 @@ export default function QuestionnairePage() {
                       <Pencil size={14} />
                       Questions
                     </button>
-                    {survey.status !== 'open' ? (
+                    {survey.state === 'ended' ? null : survey.status !== 'open' ? (
                       <button type="button" className="btn" onClick={() => setStatus(survey, 'open')} disabled={busy}>
                         <Play size={14} />
-                        Ouvrir
+                        {survey.startsOn && survey.startsOn > parisToday() ? 'Programmer' : 'Ouvrir'}
                       </button>
                     ) : (
                       <button type="button" className="btn" onClick={() => setStatus(survey, 'closed')} disabled={busy}>
@@ -461,8 +522,14 @@ export default function QuestionnairePage() {
                         Fermer
                       </button>
                     )}
-                    <button type="button" className="btn qm-danger" onClick={() => setConfirmDelete(survey)} title="Supprimer">
+                    <button
+                      type="button"
+                      className={`btn qm-danger ${survey.state === 'ended' || survey.state === 'closed' ? 'qm-danger-strong' : ''}`}
+                      onClick={() => setConfirmDelete(survey)}
+                      title="Supprimer définitivement"
+                    >
                       <Trash2 size={14} />
+                      {survey.state === 'ended' || survey.state === 'closed' ? 'Supprimer' : ''}
                     </button>
                   </>
                 )}
@@ -609,6 +676,28 @@ export default function QuestionnairePage() {
               maxLength={160}
               onChange={(e) => setEditing({ ...editing, title: e.target.value })}
             />
+
+            <div className="qm-dates">
+              <div>
+                <label className="qm-label">Début</label>
+                <input
+                  className="input"
+                  type="date"
+                  value={editing.startsOn || ''}
+                  onChange={(e) => setEditing({ ...editing, startsOn: e.target.value || null })}
+                />
+              </div>
+              <div>
+                <label className="qm-label">Fin (facultatif, jour inclus)</label>
+                <input
+                  className="input"
+                  type="date"
+                  value={editing.endsOn || ''}
+                  min={editing.startsOn || undefined}
+                  onChange={(e) => setEditing({ ...editing, endsOn: e.target.value || null })}
+                />
+              </div>
+            </div>
 
             <label className="qm-label">Texte d’introduction (une ligne vide = nouveau paragraphe)</label>
             <textarea
@@ -790,9 +879,18 @@ export default function QuestionnairePage() {
           <div className="qm-modal qm-small-modal">
             <h2>Supprimer « {confirmDelete.title} » ?</h2>
             <p>
-              Le questionnaire et ses {confirmDelete.total} réponse{confirmDelete.total > 1 ? 's' : ''} seront effacés
-              définitivement.
+              Le questionnaire, ses {confirmDelete.total} réponse{confirmDelete.total > 1 ? 's' : ''} et l’historique des envois
+              seront effacés <strong>définitivement</strong> : rien n’est gardé en archive.
             </p>
+            {notSent(confirmDelete, classes).length > 0 && (
+              <div className="qm-error">
+                Attention : les remarques n’ont pas encore été envoyées aux parents du conseil pour{' '}
+                {notSent(confirmDelete, classes).map((c) => c.name).join(', ')}.
+              </div>
+            )}
+            {confirmDelete.state === 'open' && (
+              <div className="qm-error">Ce questionnaire est encore ouvert : des parents sont peut-être en train de répondre.</div>
+            )}
             <div className="qm-modal-actions">
               <button type="button" className="btn" onClick={() => setConfirmDelete(null)} disabled={busy}>
                 Annuler
@@ -818,10 +916,41 @@ export default function QuestionnairePage() {
           gap: 8px;
           flex-wrap: wrap;
         }
-        .qm-create .input {
+        .qm-create {
+          align-items: flex-end;
+        }
+        .qm-create > .input {
           flex: 1;
           min-width: 220px;
           max-width: 520px;
+        }
+        .qm-field .qm-label {
+          margin-top: 0;
+        }
+        .qm-grow {
+          flex: 1;
+          min-width: 220px;
+          max-width: 520px;
+        }
+        .qm-done {
+          display: flex;
+          gap: 6px;
+          align-items: center;
+          flex-wrap: wrap;
+          font-size: 13px;
+          color: #7a4b00;
+          background: #fff4e0;
+          border-radius: 8px;
+          padding: 6px 10px;
+        }
+        .qm-danger-strong {
+          border-color: #f3c4c4 !important;
+          background: #fdecec !important;
+        }
+        .qm-dates {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
         }
         .qm-list {
           display: grid;

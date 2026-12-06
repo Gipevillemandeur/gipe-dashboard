@@ -5,6 +5,8 @@ import { requireOfficePermission } from '@/lib/office-auth'
 import { logActivity } from '@/lib/activity'
 import {
   DEFAULT_INTRO,
+  checkDates,
+  surveyState,
   buildSynthesis,
   defaultQuestions,
   normalizeQuestions,
@@ -46,6 +48,7 @@ function sqlMissing(message: string) {
 
 function handle(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message : ''
+  if (/starts_on|ends_on/.test(message)) return fail('Lance d’abord migration_questionnaire_v2.sql dans Supabase (dates du questionnaire).', 500)
   if (sqlMissing(message)) return fail('Lance d’abord migration_questionnaire_v1.sql dans Supabase.', 500)
   console.error(fallback, error)
   return fail(message || fallback, 500)
@@ -115,7 +118,7 @@ export async function GET(request: Request) {
     const [{ data: surveys, error }, classes] = await Promise.all([
       admin
         .from('gipe_surveys')
-        .select('id, title, intro, questions, status, public_token, created_at, updated_at')
+        .select('id, title, intro, questions, status, starts_on, ends_on, public_token, created_at, updated_at')
         .eq('school_year_id', year.id)
         .order('created_at', { ascending: false }),
       yearClasses(admin, year.id),
@@ -124,8 +127,21 @@ export async function GET(request: Request) {
 
     const ids = ((surveys || []) as any[]).map((s) => s.id)
     const counts = new Map<string, Map<string, number>>()
+    const sentTo = new Map<string, Set<string>>()
 
     if (ids.length > 0) {
+      // Classes déjà envoyées aux parents du conseil (pour savoir quand supprimer).
+      const { data: sends, error: sendsError } = await admin
+        .from('gipe_survey_sends')
+        .select('survey_id, class_id')
+        .in('survey_id', ids)
+      if (sendsError) throw new Error(sendsError.message)
+      for (const row of (sends || []) as any[]) {
+        const set = sentTo.get(row.survey_id) || new Set<string>()
+        set.add(row.class_id)
+        sentTo.set(row.survey_id, set)
+      }
+
       const { data: responses, error: responsesError } = await admin
         .from('gipe_survey_responses')
         .select('survey_id, class_id')
@@ -150,6 +166,10 @@ export async function GET(request: Request) {
           intro: s.intro || '',
           questions: s.questions || [],
           status: s.status,
+          state: surveyState(s),
+          startsOn: s.starts_on || null,
+          endsOn: s.ends_on || null,
+          sentClasses: [...(sentTo.get(s.id) || [])],
           token: s.public_token,
           createdAt: s.created_at,
           updatedAt: s.updated_at,
@@ -167,11 +187,14 @@ export async function POST(request: Request) {
   const denied = await guard('schooling')
   if (denied) return denied
 
-  const body = (await request.json().catch(() => null)) as { action?: string; title?: string } | null
+  const body = (await request.json().catch(() => null)) as { action?: string; title?: string; startsOn?: unknown; endsOn?: unknown } | null
   if (body?.action !== 'create') return fail('Action inconnue.')
 
   const title = String(body.title || '').replace(/\s+/g, ' ').trim().slice(0, 160)
   if (!title) return fail('Donne un titre au questionnaire (par exemple « Préparation conseil – 2e trimestre »).')
+
+  const dates = checkDates(body.startsOn, body.endsOn)
+  if ('error' in dates) return fail(dates.error)
 
   try {
     const admin = createAdminClient()
@@ -194,6 +217,8 @@ export async function POST(request: Request) {
         intro: (last as any)?.intro || DEFAULT_INTRO,
         questions: Array.isArray((last as any)?.questions) && (last as any).questions.length ? (last as any).questions : defaultQuestions(),
         status: 'draft',
+        starts_on: dates.startsOn || null,
+        ends_on: dates.endsOn || null,
         public_token: newToken(),
       })
       .select('id')
@@ -220,13 +245,23 @@ export async function PUT(request: Request) {
     const admin = createAdminClient()
     const { data: survey, error: readError } = await admin
       .from('gipe_surveys')
-      .select('id, title, status')
+      .select('id, title, status, starts_on, ends_on')
       .eq('id', id)
       .maybeSingle()
     if (readError) throw new Error(readError.message)
     if (!survey) return fail('Questionnaire introuvable.', 404)
 
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
+
+    if (body?.startsOn !== undefined || body?.endsOn !== undefined) {
+      const dates = checkDates(
+        body?.startsOn !== undefined ? body.startsOn : (survey as any).starts_on,
+        body?.endsOn !== undefined ? body.endsOn : (survey as any).ends_on
+      )
+      if ('error' in dates) return fail(dates.error)
+      update.starts_on = dates.startsOn ?? null
+      update.ends_on = dates.endsOn ?? null
+    }
 
     if (body?.status !== undefined) {
       const status = String(body.status)
