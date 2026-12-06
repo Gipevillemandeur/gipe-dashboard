@@ -10,6 +10,7 @@ import {
   Check,
   ClipboardList,
   Copy,
+  CopyPlus,
   Download,
   Eye,
   Lock,
@@ -96,6 +97,7 @@ export default function QuestionnairePage() {
   const [newTitle, setNewTitle] = useState('');
   const [newStart, setNewStart] = useState(() => parisToday());
   const [newEnd, setNewEnd] = useState('');
+  const [newFrom, setNewFrom] = useState('template');
   const [editing, setEditing] = useState<Survey | null>(null);
   const [editError, setEditError] = useState('');
 
@@ -147,12 +149,13 @@ export default function QuestionnairePage() {
     setMessage('');
     setError('');
     try {
-      const data = await call('POST', { action: 'create', title: newTitle, startsOn: newStart, endsOn: newEnd });
+      const data = await call('POST', { action: 'create', title: newTitle, startsOn: newStart, endsOn: newEnd, from: newFrom });
       setNewTitle('');
       setNewEnd('');
+      setNewFrom('template');
       const list = await load();
       const created = list.find((s) => s.id === data.id);
-      setMessage('Questionnaire créé (en brouillon). Vérifie les questions, puis ouvre-le aux parents.');
+      setMessage('Questionnaire créé (en brouillon, sans aucune réponse). Vérifie les questions et les dates, puis ouvre-le aux parents.');
       if (created) openEditor(created);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Création impossible.');
@@ -182,6 +185,22 @@ export default function QuestionnairePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // « Dupliquer » : prépare le formulaire de création avec ce questionnaire comme point de départ.
+  function duplicate(survey: Survey) {
+    setNewFrom(survey.id);
+    setNewTitle(`${survey.title} (copie)`);
+    setNewStart(parisToday());
+    setNewEnd('');
+    setMessage('');
+    setError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => {
+      const input = document.getElementById('qm-new-title') as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+    }, 350);
   }
 
   function publicLink(survey: Survey) {
@@ -316,7 +335,8 @@ export default function QuestionnairePage() {
   function openResponses(survey: Survey) {
     setViewing(survey);
     const first = classes.find((c) => (survey.byClass[c.id] || 0) > 0);
-    loadResponses(survey, first?.id || '');
+    // Sans question « Classe » (ex. sondage cantine) : toutes les réponses d'un coup.
+    loadResponses(survey, survey.questions.some((q) => q.type === 'class') && first ? first.id : 'all');
   }
 
   async function deleteResponse(item: ResponseItem) {
@@ -395,14 +415,27 @@ export default function QuestionnairePage() {
             Nouveau questionnaire
           </h2>
           <p className="section-sub">
-            Il reprend les questions du dernier questionnaire (ou le modèle « Préparation conseil de classe »). Il est créé en
-            brouillon : vérifie les questions, puis clique sur « Ouvrir ». Les parents pourront répondre du jour de début au
-            jour de fin inclus ; après, il se ferme tout seul.
+            Choisis le point de départ : le modèle « conseil de classe », un questionnaire vierge, ou la copie d’un questionnaire
+            existant (seulement les questions : les réponses ne sont jamais copiées). Il est créé en brouillon : vérifie les
+            questions, puis clique sur « Ouvrir ». Les parents répondent du jour de début au jour de fin inclus.
           </p>
           <div className="qm-create">
+            <div className="qm-field qm-from">
+              <label className="qm-label">Partir de</label>
+              <select className="input" value={newFrom} onChange={(e) => setNewFrom(e.target.value)}>
+                <option value="template">Modèle « conseil de classe »</option>
+                <option value="blank">Questionnaire vierge</option>
+                {surveys.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    Copie de : {s.title}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="qm-field qm-grow">
               <label className="qm-label">Titre</label>
               <input
+                id="qm-new-title"
                 className="input"
                 placeholder="Ex. : Préparation conseil de classe 2e trimestre"
                 value={newTitle}
@@ -469,13 +502,19 @@ export default function QuestionnairePage() {
                   <div className="qm-done">
                     {notSent(survey, classes).length === 0 ? (
                       <>
-                        <Check size={14} /> {survey.total > 0 ? 'Remarques envoyées à toutes les classes qui ont répondu : ' : ''}
-                        tu peux supprimer ce questionnaire (rien n’est gardé).
+                        <Check size={14} />
+                        <span>
+                          {survey.total > 0 ? 'Remarques envoyées à toutes les classes qui ont répondu : ' : ''}
+                          tu peux supprimer ce questionnaire (rien n’est gardé).
+                        </span>
                       </>
                     ) : (
                       <>
-                        <AlertTriangle size={14} /> Pas encore envoyé aux parents du conseil :{' '}
-                        {notSent(survey, classes).map((c) => c.name).join(', ')} (Configuration → Classes).
+                        <AlertTriangle size={14} />
+                        <span>
+                          Pas encore envoyé aux parents du conseil : {notSent(survey, classes).map((c) => c.name).join(', ')}{' '}
+                          (Configuration → Classes).
+                        </span>
                       </>
                     )}
                   </div>
@@ -510,6 +549,10 @@ export default function QuestionnairePage() {
                     <button type="button" className="btn" onClick={() => openEditor(survey)}>
                       <Pencil size={14} />
                       Questions
+                    </button>
+                    <button type="button" className="btn" onClick={() => duplicate(survey)} title="Nouveau questionnaire avec les mêmes questions, sans les réponses">
+                      <CopyPlus size={14} />
+                      Dupliquer
                     </button>
                     {survey.state === 'ended' ? null : survey.status !== 'open' ? (
                       <button type="button" className="btn" onClick={() => setStatus(survey, 'open')} disabled={busy}>
@@ -556,6 +599,7 @@ export default function QuestionnairePage() {
           <div className="qm-create" style={{ marginBottom: 14 }}>
             <select className="input" value={viewClass} onChange={(e) => loadResponses(viewing, e.target.value)}>
               <option value="">Choisir la classe…</option>
+              <option value="all">Toutes les classes ({viewing.total})</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({viewing.byClass[c.id] || 0})
@@ -621,7 +665,10 @@ export default function QuestionnairePage() {
               {responses.map((item) => (
                 <div key={item.id} className="qm-response">
                   <button type="button" className="qm-response-head" onClick={() => setOpenResponse(openResponse === item.id ? null : item.id)}>
-                    <strong>{item.studentName || '—'}</strong>
+                    <strong>
+                      {item.studentName || 'Réponse'}
+                      {viewClass === 'all' && item.className ? ` · ${item.className}` : ''}
+                    </strong>
                     <span className="qm-muted qm-small">{dateTime(item.createdAt)}</span>
                   </button>
                   {openResponse === item.id && (
@@ -734,7 +781,12 @@ export default function QuestionnairePage() {
                         });
                       }}
                     >
-                      {QUESTION_TYPES.filter((t) => fixed || (t.value !== 'student' && t.value !== 'class')).map((t) => (
+                      {QUESTION_TYPES.filter(
+                        (t) =>
+                          fixed ||
+                          (t.value !== 'student' && t.value !== 'class') ||
+                          !editing.questions.some((other) => other.type === t.value)
+                      ).map((t) => (
                         <option key={t.value} value={t.value}>
                           {t.label}
                         </option>
@@ -758,7 +810,7 @@ export default function QuestionnairePage() {
                       >
                         <ArrowDown size={15} />
                       </button>
-                      {!fixed && (
+                      {(
                         <button type="button" className="qm-icon qm-danger" onClick={() => removeQuestion(index)} title="Supprimer la question">
                           <Trash2 size={15} />
                         </button>
@@ -955,12 +1007,16 @@ export default function QuestionnairePage() {
           margin-top: 0;
         }
         .qm-grow {
-          flex: 1;
+          flex: 2 1 320px;
           min-width: 220px;
-          max-width: 520px;
+        }
+        .qm-from {
+          flex: 1 1 240px;
+          min-width: 200px;
         }
         .qm-done {
           display: flex;
+          flex-wrap: nowrap !important;
           gap: 6px;
           align-items: center;
           flex-wrap: wrap;
@@ -969,6 +1025,9 @@ export default function QuestionnairePage() {
           background: #fff4e0;
           border-radius: 8px;
           padding: 6px 10px;
+        }
+        .qm-done svg {
+          flex-shrink: 0;
         }
         .qm-danger-strong {
           border-color: #f3c4c4 !important;

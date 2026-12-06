@@ -5,6 +5,7 @@ import { requireOfficePermission } from '@/lib/office-auth'
 import { logActivity } from '@/lib/activity'
 import {
   DEFAULT_INTRO,
+  blankQuestions,
   checkDates,
   surveyState,
   buildSynthesis,
@@ -187,7 +188,7 @@ export async function POST(request: Request) {
   const denied = await guard('schooling')
   if (denied) return denied
 
-  const body = (await request.json().catch(() => null)) as { action?: string; title?: string; startsOn?: unknown; endsOn?: unknown } | null
+  const body = (await request.json().catch(() => null)) as { action?: string; title?: string; startsOn?: unknown; endsOn?: unknown; from?: unknown } | null
   if (body?.action !== 'create') return fail('Action inconnue.')
 
   const title = String(body.title || '').replace(/\s+/g, ' ').trim().slice(0, 160)
@@ -201,21 +202,38 @@ export async function POST(request: Request) {
     const year = await activeYear(admin)
     if (!year) return fail('Aucune année scolaire active.', 409)
 
-    // On repart des questions du dernier questionnaire (sinon : le modèle).
-    const { data: last } = await admin
-      .from('gipe_surveys')
-      .select('intro, questions')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+    /*
+     * Point de départ :
+     *  'template' (défaut) → modèle « Préparation conseil de classe »
+     *  'blank'             → questionnaire vierge
+     *  <id>                → copie d'un questionnaire (questions seulement, JAMAIS les réponses)
+     */
+    const from = String(body.from || 'template')
+    let intro = DEFAULT_INTRO
+    let questions: Question[] = defaultQuestions()
+
+    if (from === 'blank') {
+      intro = ''
+      questions = blankQuestions()
+    } else if (from !== 'template') {
+      const { data: source, error: sourceError } = await admin
+        .from('gipe_surveys')
+        .select('intro, questions')
+        .eq('id', from)
+        .maybeSingle()
+      if (sourceError) throw new Error(sourceError.message)
+      if (!source) return fail('Le questionnaire à copier n’existe plus.', 404)
+      intro = (source as any).intro || ''
+      questions = Array.isArray((source as any).questions) ? (source as any).questions : defaultQuestions()
+    }
 
     const { data, error } = await admin
       .from('gipe_surveys')
       .insert({
         school_year_id: year.id,
         title,
-        intro: (last as any)?.intro || DEFAULT_INTRO,
-        questions: Array.isArray((last as any)?.questions) && (last as any).questions.length ? (last as any).questions : defaultQuestions(),
+        intro,
+        questions,
         status: 'draft',
         starts_on: dates.startsOn || null,
         ends_on: dates.endsOn || null,

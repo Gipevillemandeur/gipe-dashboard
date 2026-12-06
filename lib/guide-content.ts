@@ -95,7 +95,9 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 
 ## Le questionnaire des parents (avant les conseils)
 - **Scolarité → Questionnaire parents** remplace le Google Form « Préparation conseil de classe ».
-- **Créer** : donner un titre (ex. « Préparation conseil 2e trimestre »), une **date de début** et, si on veut, une **date de fin**. Le questionnaire reprend les questions du précédent ; il est d’abord en **brouillon** (les parents ne le voient pas).
+- **Créer** : choisir le point de départ (**modèle « conseil de classe »**, **questionnaire vierge** pour un autre sujet comme la cantine, ou **copie** d’un questionnaire existant), un titre, une **date de début** et, si on veut, une **date de fin**. Il est d’abord en **brouillon** (les parents ne le voient pas).
+- **Dupliquer** (sur chaque questionnaire) : prépare un nouveau questionnaire avec les mêmes questions ; il reste à changer le titre et les dates. **Les réponses ne sont jamais copiées.**
+- Les questions « Nom de l’élève » et « Classe » peuvent être supprimées (ex. sondage anonyme), mais sans « Classe » les réponses ne peuvent pas être envoyées aux parents du conseil.
 - **Questions** : modifier les intitulés, ajouter, supprimer, monter/descendre une question. « Afficher seulement si » permet de faire comme dans Google Form (ex. « Souhaitez-vous adhérer ? » seulement si le parent n’est pas adhérent).
 - **Ouvrir** puis **Copier le lien** : coller le lien dans un message aux parents (e-mail, Pronote, WhatsApp…). Les parents répondent **sans compte**, depuis leur téléphone.
 - **Réponses** : nombre de réponses par classe, synthèse (pourcentages et remarques) et réponses une par une. Une réponse en double se supprime. **Tableur** télécharge toutes les réponses (s’ouvre dans Excel).

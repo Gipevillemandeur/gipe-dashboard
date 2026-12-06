@@ -178,6 +178,14 @@ export function defaultQuestions(): Question[] {
   ]
 }
 
+// Questionnaire vierge : une classe (facultative, on peut la supprimer) et une question libre.
+export function blankQuestions(): Question[] {
+  return [
+    { id: 'classe', section: '', label: 'Classe de votre enfant', type: 'class', required: true, summary: false },
+    { id: 'avis', section: '', label: 'Votre avis', type: 'long', required: false, summary: true },
+  ]
+}
+
 /* ------------------------------------------------------------------ */
 /* Contrôle des questions (éditeur)                                    */
 /* ------------------------------------------------------------------ */
@@ -242,11 +250,15 @@ export function normalizeQuestions(input: unknown): { questions: Question[] } | 
     questions.push(question)
   }
 
-  if (questions.filter((q) => q.type === 'student').length !== 1) {
-    return { error: 'Il faut exactement une question « Nom de l’élève ».' }
+  // « Nom de l'élève » et « Classe » : facultatives (ex. sondage cantine), mais une seule fois.
+  if (questions.filter((q) => q.type === 'student').length > 1) {
+    return { error: 'Une seule question « Nom de l’élève » par questionnaire.' }
   }
-  if (questions.filter((q) => q.type === 'class').length !== 1) {
-    return { error: 'Il faut exactement une question « Classe ».' }
+  if (questions.filter((q) => q.type === 'class').length > 1) {
+    return { error: 'Une seule question « Classe » par questionnaire.' }
+  }
+  if (!questions.some((q) => q.type !== 'info')) {
+    return { error: 'Le questionnaire doit contenir au moins une vraie question.' }
   }
 
   // Conditions : seulement vers une question à choix unique placée AVANT.
@@ -277,7 +289,7 @@ export function validateSubmission(
   rawAnswers: unknown,
   classes: { id: string; name: string }[]
 ):
-  | { answers: Record<string, string>; classId: string; className: string; studentName: string }
+  | { answers: Record<string, string>; classId: string | null; className: string | null; studentName: string | null }
   | { error: string } {
   const input = (rawAnswers && typeof rawAnswers === 'object' ? rawAnswers : {}) as Record<string, unknown>
   const answers: Record<string, string> = {}
@@ -323,10 +335,10 @@ export function validateSubmission(
     answers[question.id] = question.type === 'long' ? value : value.replace(/\s+/g, ' ')
   }
 
-  if (!classId) return { error: 'Choisis la classe dans la liste.' }
-  if (!studentName) return { error: 'Indique le nom et le prénom de l’élève.' }
+  if (questions.some((q) => q.type === 'class') && !classId) return { error: 'Choisis la classe dans la liste.' }
+  if (questions.some((q) => q.type === 'student') && !studentName) return { error: 'Indique le nom et le prénom de l’élève.' }
 
-  return { answers, classId, className, studentName }
+  return { answers, classId: classId || null, className: className || null, studentName: studentName || null }
 }
 
 /* ------------------------------------------------------------------ */

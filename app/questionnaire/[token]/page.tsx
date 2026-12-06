@@ -152,7 +152,10 @@ export default function QuestionnairePage({ params }: { params: Promise<{ token:
           <section className="qp-card qp-thanks">
             <div className="qp-check">✓</div>
             <h1>Merci !</h1>
-            <p>Votre réponse a bien été enregistrée. Elle sera transmise aux parents délégués de la classe.</p>
+            <p>
+              Votre réponse a bien été enregistrée.
+              {survey?.questions.some((q) => q.type === 'class') ? ' Elle sera transmise aux parents délégués de la classe.' : ''}
+            </p>
             {joinLink?.link && (
               <p>
                 Pour adhérer au GIPE :{' '}
