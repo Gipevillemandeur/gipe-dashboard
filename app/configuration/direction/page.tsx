@@ -451,7 +451,7 @@ export default function ConfigurationDirectionPage() {
 
             Le fichier du collège met à jour
             les élèves, les classes et les équipes.
-            Les codes (Configuration → Gérer les classes)
+            Les codes (Configuration → Préparation conseil de classe)
             et la direction (ici) se gèrent uniquement
             dans le dashboard.
           </div>

@@ -63,7 +63,7 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 
 ## Avant chaque trimestre — conseils de classe
 1. Créer les réunions des conseils de classe dans l’**Agenda** en cochant « Instances ».
-2. **Générer les codes** des classes : Configuration → Gérer les classes.
+2. **Générer les codes** des classes : Configuration → Préparation conseil de classe → Génération des codes.
 3. Transmettre à chaque parent délégué le code de sa classe.
 4. Après les conseils, **effacer les codes** pour que l’app ne soit plus accessible jusqu’au trimestre suivant.
 
@@ -90,7 +90,7 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 ## L’app des conseils de classe
 - Les parents délégués préparent le conseil depuis **l’app des conseils de classe** : ils choisissent leur classe et tapent le **code** fourni par le GIPE.
 - Le compte rendu qu’ils remplissent est envoyé en PDF à **contact@gipevillemandeur.com**.
-- Sécurité : après **3 codes faux**, l’appareil est bloqué pour cette classe. Il se débloque dès que le GIPE **change le code** de la classe (Configuration → Gérer les classes → régénérer le code de cette classe).
+- Sécurité : après **3 codes faux**, l’appareil est bloqué pour cette classe. Il se débloque dès que le GIPE **change le code** de la classe (Configuration → Préparation conseil de classe → Génération des codes → régénérer le code de cette classe).
 - La **classe TEST** (code 1234) sert à faire des essais ; elle n’est jamais bloquée.
 
 ## Le questionnaire des parents (avant les conseils)
@@ -108,7 +108,7 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 - Les noms des élèves sont réservés aux parents délégués : en séance, tout reste anonyme.
 
 ## Envoyer le code et les remarques aux parents du conseil
-- **Configuration → Gérer les classes**, en bas : « Parents qui vont aux conseils de classe ».
+- **Configuration → Préparation conseil de classe → Parents délégués**.
 - **Parents** : pour chaque classe, choisir 1 ou 2 parents dans la liste des volontaires (adhérents qui ont coché les conseils de classe) ou les saisir à la main (nom, e-mail, téléphone).
 - Choisir le questionnaire dont il faut joindre les remarques, puis **« Envoyer remarques + code »** (une classe) ou **« Envoyer à toutes les classes »**.
 - Chaque parent reçoit : le **code** de la classe, le **lien de l’app des conseils**, la **synthèse** (pourcentages de la classe, avec entre parenthèses ceux de **tout le collège** pour comparer), les **remarques avec le nom de l’élève** et la liste des **parents à rappeler**.
@@ -278,7 +278,7 @@ Dans **Site internet**, on gère ce que voient les parents sur le site du GIPE :
 - Le dashboard affiche d’abord un **aperçu** : vérifier les classes et le nombre d’élèves avant de valider.
 - L’import remplace les élèves, les classes et les équipes de l’année active. Il ne touche **jamais** aux codes ni à la direction.
 
-## Gérer les classes et les codes
+## Préparation conseil de classe : les codes
 - **Générer les codes** : crée un code pour chaque classe (avant les conseils).
 - **Régénérer** le code d’une seule classe : en cas de code perdu ou d’appareil bloqué.
 - **Effacer tous les codes** : après les conseils du trimestre.
@@ -362,7 +362,7 @@ Une fois l’archivage terminé, le dashboard fait le ménage dans Supabase (la 
 - Vérifier aussi les courriers indésirables.
 
 ## « Un parent est bloqué dans l’app des conseils »
-- Après 3 codes faux, l’appareil est bloqué pour la classe. **Régénérer le code** de la classe (Configuration → Gérer les classes) et lui transmettre le nouveau code.
+- Après 3 codes faux, l’appareil est bloqué pour la classe. **Régénérer le code** de la classe (Configuration → Préparation conseil de classe → Génération des codes) et lui transmettre le nouveau code.
 
 ## « Questionnaire : Lance d’abord migration_questionnaire_v1.sql »
 - Le fichier SQL n’a pas été lancé : l’ouvrir dans Supabase → SQL Editor, coller, **Run**.

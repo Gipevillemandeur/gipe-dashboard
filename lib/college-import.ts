@@ -474,9 +474,9 @@ export function parseCollegeWorkbook(data: ArrayBuffer): CollegeImport {
 
   if (!codes) {
     // Situation normale : les codes sont saisis par le GIPE
-    // dans Configuration → Gérer les classes.
+    // dans Configuration → Préparation conseil de classe.
     notes.push(
-      'Pas d’onglet de codes : les codes déjà saisis sont conservés (à gérer dans Configuration → Gérer les classes).'
+      'Pas d’onglet de codes : les codes déjà saisis sont conservés (à gérer dans Configuration → Préparation conseil de classe).'
     );
   }
 

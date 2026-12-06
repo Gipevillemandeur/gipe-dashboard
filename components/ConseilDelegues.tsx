@@ -460,7 +460,7 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
 
       <style jsx global>{`
         .cd {
-          margin-top: 18px;
+          margin-top: 0;
         }
         .cd-actions {
           display: flex;

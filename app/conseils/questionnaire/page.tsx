@@ -28,7 +28,7 @@ import { QUESTION_TYPES, frenchDate, parisToday, type Question, type QuestionTyp
 /*
  * Scolarité → Questionnaire parents
  * Créer / modifier le questionnaire, l'ouvrir aux parents, voir les réponses.
- * L'envoi aux parents qui vont au conseil se fait dans Configuration → Classes.
+ * L'envoi aux parents qui vont au conseil se fait dans Configuration → Préparation conseil de classe → Parents délégués.
  */
 
 type Survey = {
@@ -433,7 +433,7 @@ export default function QuestionnairePage() {
           </h1>
           <div className="kicker">
             Année active : {schoolYear || 'aucune'}. Les parents répondent sans compte, avec un lien. Pour envoyer les
-            remarques aux parents qui vont au conseil : Configuration → Classes.
+            remarques aux parents qui vont au conseil : Configuration → Préparation conseil de classe → Parents délégués.
           </div>
         </div>
         <div className="topbar-right">
@@ -556,7 +556,7 @@ export default function QuestionnairePage() {
                         <AlertTriangle size={14} />
                         <span>
                           Pas encore envoyé aux parents du conseil : {notSent(survey, classes).map((c) => c.name).join(', ')}{' '}
-                          (Configuration → Classes).
+                          (Configuration → Préparation conseil de classe → Parents délégués).
                         </span>
                       </>
                     )}

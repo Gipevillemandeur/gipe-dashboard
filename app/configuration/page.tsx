@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   UserRoundCog,
   History,
+  KeyRound,
 } from 'lucide-react';
 
 type LastImport = {
@@ -109,17 +110,10 @@ export default function ConfigurationPage() {
       )}
 
       <div className="configuration-grid">
-        <Link
-          href="/configuration/classes"
-          className="card section-card configuration-card"
-          style={{
-            textDecoration: 'none',
-            color: 'inherit',
-          }}
-        >
+        <div className="card section-card configuration-card">
           <div className="stat-top">
             <div className="stat-label">
-              Classes
+              Conseils de classe
             </div>
 
             <div className="stat-icon">
@@ -133,7 +127,7 @@ export default function ConfigurationPage() {
               marginTop: 14,
             }}
           >
-            Gérer les classes
+            Préparation conseil de classe
           </h2>
 
           <p
@@ -142,21 +136,26 @@ export default function ConfigurationPage() {
               marginTop: 8,
             }}
           >
-            Consulter les classes actives et modifier
-            leurs codes d’accès aux conseils de classe.
+            Les codes d’accès des classes, et les parents
+            délégués qui reçoivent le code et les remarques.
           </p>
 
           <div
-            className="configuration-card-action"
+            className="configuration-card-action configuration-card-buttons"
             style={{
               marginTop: 18,
             }}
           >
-            <span className="btn btn-primary">
-              Ouvrir la gestion des classes →
-            </span>
+            <Link className="btn btn-primary" href="/configuration/classes?vue=codes">
+              <KeyRound size={14} />
+              Génération des codes
+            </Link>
+            <Link className="btn btn-primary" href="/configuration/classes?vue=delegues">
+              <Users size={14} />
+              Parents délégués
+            </Link>
           </div>
-        </Link>
+        </div>
 
         <Link
           href="/configuration/direction"
@@ -590,6 +589,11 @@ export default function ConfigurationPage() {
         .configuration-card {
           min-width: 0;
           box-sizing: border-box;
+        }
+
+        .configuration-card-buttons {
+          flex-wrap: wrap;
+          gap: 8px;
         }
 
         .configuration-card-action {

@@ -81,6 +81,20 @@ export default function ConfigurationClassesPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  // Deux vues : « Génération des codes » ou « Parents délégués » (?vue=…)
+  const [view, setView] = useState<'codes' | 'delegues'>('codes');
+
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('vue');
+    if (wanted === 'delegues') setView('delegues');
+  }, []);
+
+  function switchView(next: 'codes' | 'delegues') {
+    setView(next);
+    window.history.replaceState(null, '', `/configuration/classes?vue=${next}`);
+    window.scrollTo({ top: 0 });
+  }
+
   const [selectedClass, setSelectedClass] =
     useState<ClassItem | null>(null);
 
@@ -750,11 +764,11 @@ export default function ConfigurationClassesPage() {
       <div className="topbar">
         <div>
           <div className="eyebrow">
-            Configuration · Classes
+            Configuration · Conseils de classe
           </div>
 
           <h1>
-            Gestion des classes
+            Préparation conseil de classe
           </h1>
 
           <div className="kicker">
@@ -774,6 +788,29 @@ export default function ConfigurationClassesPage() {
             Configuration
           </Link>
         </div>
+      </div>
+
+      <div className="cc-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'codes'}
+          className={`cc-tab ${view === 'codes' ? 'is-active' : ''}`}
+          onClick={() => switchView('codes')}
+        >
+          <KeyRound size={15} />
+          Génération des codes
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'delegues'}
+          className={`cc-tab ${view === 'delegues' ? 'is-active' : ''}`}
+          onClick={() => switchView('delegues')}
+        >
+          <Users size={15} />
+          Parents délégués
+        </button>
       </div>
 
       {(message || error) && (
@@ -799,6 +836,7 @@ export default function ConfigurationClassesPage() {
         </div>
       )}
 
+      {view === 'codes' && (
       <section className="card section-card">
         <div className="section-head">
           <div>
@@ -1064,12 +1102,45 @@ export default function ConfigurationClassesPage() {
         )}
       </section>
 
+      )}
+
+      {view === 'delegues' && (
       <ConseilDelegues
         canEdit
         refreshKey={classes
           .map((c) => `${c.id}:${c.access_code ? 1 : 0}`)
           .join('|')}
       />
+      )}
+
+      <style jsx global>{`
+        .cc-tabs {
+          display: flex;
+          gap: 6px;
+          flex-wrap: wrap;
+          margin-bottom: 18px;
+          border-bottom: 1px solid var(--gipe-line);
+        }
+        .cc-tab {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          padding: 10px 16px;
+          border: 0;
+          border-bottom: 3px solid transparent;
+          background: transparent;
+          font: inherit;
+          font-weight: 700;
+          font-size: 14px;
+          color: var(--gipe-muted);
+          cursor: pointer;
+          margin-bottom: -1px;
+        }
+        .cc-tab.is-active {
+          color: var(--gipe-maroon, #8f211c);
+          border-bottom-color: var(--gipe-maroon, #8f211c);
+        }
+      `}</style>
 
       {confirmCodes && (
         <div
