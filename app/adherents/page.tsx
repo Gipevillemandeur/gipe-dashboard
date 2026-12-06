@@ -16,6 +16,7 @@ import {
   Landmark,
   Mail,
   Contact,
+  AlertTriangle,
   X,
 } from 'lucide-react';
 
@@ -117,6 +118,18 @@ const emptyForm: AdherentForm = {
   amount: '',
   children: [],
 };
+
+/*
+ * Coordonnées manquantes (triangle « attention » dans la liste).
+ */
+function missingContact(member: { email: string; phone: string }) {
+  const noEmail = !String(member.email || '').trim();
+  const noPhone = !String(member.phone || '').trim();
+  if (noEmail && noPhone) return 'Pas d’e-mail ni de téléphone';
+  if (noEmail) return 'Pas d’e-mail';
+  if (noPhone) return 'Pas de téléphone';
+  return null;
+}
 
 export default function AdherentsPage() {
   const { canEdit, readOnly } = useCanEdit('members');
@@ -771,6 +784,16 @@ export default function AdherentsPage() {
                             {member.firstName}
                           </button>
 
+                          {missingContact(member) && (
+                            <span
+                              className="adherent-missing"
+                              title={`${missingContact(member)} enregistré`}
+                              aria-label={missingContact(member) || ''}
+                            >
+                              <AlertTriangle size={13} />
+                            </span>
+                          )}
+
                           <div className="adherent-contact">
                             {member.phone ||
                               member.email ||
@@ -882,6 +905,14 @@ export default function AdherentsPage() {
                         <strong>
                           {member.lastName}{' '}
                           {member.firstName}
+                          {missingContact(member) && (
+                            <span
+                              className="adherent-missing"
+                              aria-label={missingContact(member) || ''}
+                            >
+                              <AlertTriangle size={13} />
+                            </span>
+                          )}
                         </strong>
 
                         <span>
@@ -889,6 +920,12 @@ export default function AdherentsPage() {
                             member.email ||
                             'Aucun contact'}
                         </span>
+
+                        {missingContact(member) && (
+                          <span className="adherent-missing-text">
+                            {missingContact(member)}
+                          </span>
+                        )}
                       </div>
 
                       <span className="adherent-mobile-edit">
@@ -2169,6 +2206,19 @@ export default function AdherentsPage() {
           text-decoration: underline;
           text-decoration-color: #d8c8bd;
           text-underline-offset: 3px;
+        }
+
+        .adherent-missing {
+          display: inline-flex;
+          vertical-align: -2px;
+          margin-left: 6px;
+          color: #d97706 !important;
+          cursor: help;
+        }
+
+        .adherent-missing-text {
+          color: #b45309 !important;
+          font-weight: 700;
         }
 
         .adherent-contact {
