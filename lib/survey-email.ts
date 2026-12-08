@@ -1,4 +1,4 @@
-import { emailLayout, escapeHtml, REPLY_TO } from '@/lib/email'
+import { emailLayout, emailParagraphs, escapeHtml, REPLY_TO } from '@/lib/email'
 import type { Synthesis } from '@/lib/survey'
 
 /* ------------------------------------------------------------------ */
@@ -14,6 +14,8 @@ export function conseilEmail(input: {
   synthesis: Synthesis | null
   // Toutes les classes ensemble, pour comparer (null = pas de comparaison)
   college?: Synthesis | null
+  // « jeudi 10 décembre 2026 à 17 h 30 » (vide = pas encore fixée)
+  council?: string | null
   schoolYear: string
 }) {
   const s = input.synthesis
@@ -28,6 +30,13 @@ export function conseilEmail(input: {
     `<p style="margin:0 0 14px;">Merci de représenter les parents au conseil de classe de la <strong>${h(input.className)}</strong>. Voici de quoi le préparer.</p>`
   )
   textParts.push(greeting, '', `Merci de représenter les parents au conseil de classe de la ${input.className}. Voici de quoi le préparer.`, '')
+
+  if (input.council) {
+    htmlParts.push(
+      `<p style="margin:0 0 14px;padding:12px 14px;border-radius:10px;background:#eef4ff;color:#1e3a6e;">📅 Le conseil de classe aura lieu le <strong>${h(input.council)}</strong>.</p>`
+    )
+    textParts.push(`DATE DU CONSEIL : ${input.council}`, '')
+  }
 
   // Code + application
   htmlParts.push(`<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #eadfd5;border-radius:10px;background:#fff8f0;">
@@ -126,4 +135,84 @@ export function conseilEmail(input: {
     ),
     text: textParts.join('\n'),
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Liste des parents aux conseils, envoyée au collège                  */
+/* ------------------------------------------------------------------ */
+
+export type CollegeRow = {
+  className: string
+  council?: string | null
+  parents: { name: string; email: string | null; phone: string | null }[]
+}
+
+export const DEFAULT_COLLEGE_MESSAGE = `Madame, Monsieur,
+
+Veuillez trouver ci-dessous la liste des parents d'élèves du GIPE qui siégeront aux prochains conseils de classe.
+
+N'hésitez pas à nous écrire pour toute question.`
+
+export function collegeEmail(input: {
+  subject: string
+  message: string
+  rows: CollegeRow[]
+  includeContacts: boolean
+  schoolYear: string
+}) {
+  const h = escapeHtml
+  const withParents = input.rows.filter((r) => r.parents.length > 0).length
+  const withDates = input.rows.some((r) => r.council)
+  const cell = 'padding:7px 9px;border:1px solid #eadfd5;vertical-align:top;'
+
+  const header = `<tr style="background:#f6ece6;">
+      <th style="${cell}text-align:left;">Classe</th>
+      ${withDates ? `<th style="${cell}text-align:left;">Date du conseil</th>` : ''}
+      <th style="${cell}text-align:left;">Parent(s) au conseil</th>
+      ${input.includeContacts ? `<th style="${cell}text-align:left;">Contact</th>` : ''}
+    </tr>`
+
+  const body = input.rows
+    .map((row) => {
+      const names = row.parents.length
+        ? row.parents.map((p) => h(p.name)).join('<br>')
+        : '<span style="color:#9a8f8c;">Aucun parent du GIPE</span>'
+      const contacts = row.parents
+        .map((p) => [p.email, p.phone].filter(Boolean).map((v) => h(v)).join(' · ') || '—')
+        .join('<br>')
+      return `<tr>
+        <td style="${cell}font-weight:bold;white-space:nowrap;">${h(row.className)}</td>
+        ${withDates ? `<td style="${cell}font-size:13px;">${row.council ? h(row.council) : '—'}</td>` : ''}
+        <td style="${cell}">${names}</td>
+        ${input.includeContacts ? `<td style="${cell}font-size:13px;">${row.parents.length ? contacts : ''}</td>` : ''}
+      </tr>`
+    })
+    .join('')
+
+  const html = emailLayout(
+    `${emailParagraphs(input.message)}
+     <table style="width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 14px;">${header}${body}</table>
+     <p style="margin:0 0 18px;color:#756a67;font-size:13px;">${withParents} classe${withParents > 1 ? 's' : ''} sur ${input.rows.length} avec au moins un parent du GIPE.</p>
+     <p style="margin:0;">Bien cordialement,<br>Le bureau du GIPE Villemandeur</p>`,
+    `GIPE Villemandeur — parents d'élèves du collège (${h(input.schoolYear)}). Pour nous répondre, répondez simplement à ce message.`
+  )
+
+  const text = [
+    input.message,
+    '',
+    ...input.rows.map((row) => {
+      const parents = row.parents.length
+        ? row.parents
+            .map((p) => (input.includeContacts ? [p.name, p.email, p.phone].filter(Boolean).join(' – ') : p.name))
+            .join(' ; ')
+        : 'aucun parent du GIPE'
+      return `${row.className}${row.council ? ` (${row.council})` : ''} : ${parents}`
+    }),
+    '',
+    'Bien cordialement,',
+    'Le bureau du GIPE Villemandeur',
+    `Répondre : ${REPLY_TO}`,
+  ].join('\n')
+
+  return { subject: input.subject, html, text }
 }

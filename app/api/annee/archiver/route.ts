@@ -336,6 +336,9 @@ export async function POST(request: Request) {
         .delete()
         .eq('school_year_id', yearId);
 
+      // Envois au collège (sans questionnaire ni classe) : plus utiles non plus.
+      await admin.from('gipe_survey_sends').delete().is('class_id', null);
+
       // Table absente (SQL du questionnaire pas lancé) : rien à supprimer.
       if (surveysError && !/gipe_surveys/.test(surveysError.message)) {
         return NextResponse.json(

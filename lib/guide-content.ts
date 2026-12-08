@@ -109,11 +109,12 @@ Ce dashboard réunit tout ce dont le bureau a besoin au quotidien : les classes 
 
 ## Envoyer le code et les remarques aux parents du conseil
 - **Configuration → Préparation conseil de classe → Parents délégués**.
-- **Parents** : pour chaque classe, choisir 1 ou 2 parents dans la liste des volontaires (adhérents qui ont coché les conseils de classe) ou les saisir à la main (nom, e-mail, téléphone).
+- **Date et parents** : pour chaque classe, noter la **date et l’heure du conseil** (elles apparaissent dans l’e-mail aux parents et dans la liste envoyée au collège), puis choisir 1 ou 2 parents dans la liste des volontaires (adhérents qui ont coché les conseils de classe) ou les saisir à la main (nom, e-mail, téléphone).
 - Choisir le questionnaire dont il faut joindre les remarques, puis **« Envoyer remarques + code »** (une classe) ou **« Envoyer à toutes les classes »**.
 - Chaque parent reçoit : le **code** de la classe, le **lien de l’app des conseils**, la **synthèse** (pourcentages de la classe, avec entre parenthèses ceux de **tout le collège** pour comparer), les **remarques avec le nom de l’élève** et la liste des **parents à rappeler**.
 - Penser à **générer les codes avant** l’envoi (un triangle orange signale une classe sans code ou un parent sans e-mail).
 - Le dernier envoi s’affiche sous chaque classe. Les e-mails comptent dans la limite de 90 par jour.
+- **Envoyer la liste au collège** : un seul e-mail au collège (secrétariat, direction…) avec le tableau « classe → parents qui viennent au conseil ». Les classes sans parent sont signalées. On peut ajouter les e-mails et téléphones des parents (case à cocher) et recevoir une copie. Les adresses du collège sont mémorisées pour la fois suivante.
 
 ## Instances (réunions)
 - Une réunion se crée depuis l’**Agenda** en cochant la case « Instances » : elle apparaît alors dans **Scolarité → Instances**.

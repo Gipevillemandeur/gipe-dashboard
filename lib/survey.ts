@@ -445,3 +445,23 @@ export function checkDates(startsOn: unknown, endsOn: unknown):
   if (s && e && e < s) return { error: 'La date de fin doit être après la date de début.' }
   return { startsOn: s, endsOn: e }
 }
+
+/* ------------------------------------------------------------------ */
+/* Date du conseil de classe                                           */
+/* ------------------------------------------------------------------ */
+
+// « jeudi 10 décembre 2026 à 17 h 30 » (date AAAA-MM-JJ, heure HH:MM)
+export function councilLabel(date: string | null | undefined, time: string | null | undefined) {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return ''
+  const [y, m, d] = date.split('-').map(Number)
+  const day = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  const t = String(time || '').match(/^(\d{1,2}):(\d{2})/)
+  if (!t) return day
+  return `${day} à ${Number(t[1])} h ${t[2]}`
+}

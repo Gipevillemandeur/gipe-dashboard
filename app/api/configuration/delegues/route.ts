@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getOfficeAccess, type OfficeAccess } from '@/lib/office-auth'
 import { logActivity } from '@/lib/activity'
-import { DAILY_LIMIT, EMAIL_PATTERN, isEmailConfigured, quotaDayStart, sendBatch } from '@/lib/email'
-import { buildSynthesis, surveyState, type Question } from '@/lib/survey'
-import { conseilEmail } from '@/lib/survey-email'
+import { DAILY_LIMIT, EMAIL_PATTERN, REPLY_TO, isEmailConfigured, quotaDayStart, sendBatch } from '@/lib/email'
+import { buildSynthesis, councilLabel, surveyState, type Question } from '@/lib/survey'
+import { DEFAULT_COLLEGE_MESSAGE, collegeEmail, conseilEmail } from '@/lib/survey-email'
 
 /*
  * PARENTS QUI VONT AUX CONSEILS DE CLASSE (Gérer les classes)
@@ -14,7 +14,23 @@ import { conseilEmail } from '@/lib/survey-email'
  * PUT  { classId, delegates: [{ position, name, email, phone, adherentId }] }
  * POST { action: 'send', classIds: [...], surveyId }
  *        → envoie à chaque parent délégué : code + lien + remarques des parents
+ * POST { action: 'college', to: [...], subject, message, includeContacts, copy }
+ *        → envoie au collège la liste des parents qui vont à chaque conseil
  */
+
+const COLLEGE_KEY = 'college_recipients'
+
+// Adresses du collège mémorisées (table privée, migration v3). null si la table n'existe pas encore.
+async function loadCollege(admin: Admin) {
+  const { data, error } = await admin.from('gipe_private_settings').select('value, updated_at').eq('key', COLLEGE_KEY).maybeSingle()
+  if (error) return null
+  const value = ((data as any)?.value || {}) as { to?: string[]; lastSentAt?: string; includeContacts?: boolean }
+  return {
+    to: Array.isArray(value.to) ? value.to : [],
+    lastSentAt: value.lastSentAt || null,
+    includeContacts: Boolean(value.includeContacts),
+  }
+}
 
 type Admin = ReturnType<typeof createAdminClient>
 
@@ -84,6 +100,26 @@ async function loadDelegates(admin: Admin, classIds: string[]) {
   }[]
 }
 
+// Date et heure du conseil de chaque classe (migration v3). Table absente → rien.
+async function loadCouncils(admin: Admin, classIds: string[]) {
+  const map = new Map<string, { date: string | null; time: string | null }>()
+  if (classIds.length === 0) return { map, ready: true }
+  const { data, error } = await admin
+    .from('gipe_class_councils')
+    .select('class_id, council_date, council_time')
+    .in('class_id', classIds)
+  if (error) return { map, ready: false }
+  for (const row of (data || []) as any[]) {
+    map.set(row.class_id, { date: row.council_date || null, time: row.council_time ? String(row.council_time).slice(0, 5) : null })
+  }
+  return { map, ready: true }
+}
+
+function labelOf(councils: Map<string, { date: string | null; time: string | null }>, classId: string) {
+  const c = councils.get(classId)
+  return c ? councilLabel(c.date, c.time) || null : null
+}
+
 async function sentToday(admin: Admin) {
   const since = quotaDayStart()
   const [{ count, error }, { data: sends, error: sendsError }] = await Promise.all([
@@ -132,6 +168,8 @@ export async function GET() {
         : Promise.resolve({ data: [], error: null } as any),
       sentToday(admin),
     ])
+    const college = await loadCollege(admin)
+    const councils = await loadCouncils(admin, classIds)
 
     if (membershipsResult.error) throw new Error(membershipsResult.error.message)
     if (surveysResult.error) throw new Error(surveysResult.error.message)
@@ -178,6 +216,10 @@ export async function GET() {
       schoolYear: year.label,
       appUrl: APP_URL,
       emailReady: isEmailConfigured(),
+      councilsReady: councils.ready,
+      college: college
+        ? { ...college, ready: true, defaultMessage: DEFAULT_COLLEGE_MESSAGE }
+        : { to: [], lastSentAt: null, includeContacts: false, ready: false, defaultMessage: DEFAULT_COLLEGE_MESSAGE },
       quota: { limit: DAILY_LIMIT, remaining: Math.max(0, DAILY_LIMIT - today) },
       surveys: surveys.map((s) => ({ id: s.id, title: s.title, status: surveyState(s), byClass: counts.get(s.id) || {} })),
       classes: classes.map((c) => {
@@ -186,6 +228,7 @@ export async function GET() {
           id: c.id,
           name: c.name,
           hasCode: Boolean(String(c.access_code || '').trim()),
+          council: councils.map.get(c.id) || { date: null, time: null },
           delegates: delegates
             .filter((d) => d.class_id === c.id)
             .map((d) => ({
@@ -211,7 +254,12 @@ export async function PUT(request: Request) {
   const access = await guard(true)
   if (access instanceof NextResponse) return access
 
-  const body = (await request.json().catch(() => null)) as { classId?: string; delegates?: unknown } | null
+  const body = (await request.json().catch(() => null)) as {
+    classId?: string
+    delegates?: unknown
+    councilDate?: unknown
+    councilTime?: unknown
+  } | null
   const classId = String(body?.classId || '')
   if (!classId) return fail('Classe manquante.')
   if (!Array.isArray(body?.delegates)) return fail('Liste des parents manquante.')
@@ -238,10 +286,36 @@ export async function PUT(request: Request) {
     })
   }
 
+  // Date et heure du conseil (facultatives)
+  const councilDate = String(body?.councilDate ?? '').trim()
+  const councilTime = String(body?.councilTime ?? '').trim()
+  if (councilDate && (!/^\d{4}-\d{2}-\d{2}$/.test(councilDate) || Number.isNaN(Date.parse(councilDate)))) {
+    return fail('Date du conseil non valable.')
+  }
+  if (councilTime && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(councilTime)) return fail('Heure du conseil non valable.')
+  if (councilTime && !councilDate) return fail('Indique aussi la date du conseil.')
+
   try {
     const admin = createAdminClient()
     const { data: cls } = await admin.from('classes').select('name').eq('id', classId).maybeSingle()
     if (!cls) return fail('Classe introuvable.', 404)
+
+    if (body?.councilDate !== undefined || body?.councilTime !== undefined) {
+      const { error: councilError } = councilDate
+        ? await admin.from('gipe_class_councils').upsert({
+            class_id: classId,
+            council_date: councilDate,
+            council_time: councilTime || null,
+            updated_at: new Date().toISOString(),
+          })
+        : await admin.from('gipe_class_councils').delete().eq('class_id', classId)
+      if (councilError) {
+        if (/gipe_class_councils/.test(councilError.message)) {
+          return fail('Lance d’abord migration_questionnaire_v3.sql dans Supabase (date des conseils).', 500)
+        }
+        throw new Error(councilError.message)
+      }
+    }
 
     const { error: deleteError } = await admin.from('gipe_class_delegates').delete().eq('class_id', classId)
     if (deleteError) throw new Error(deleteError.message)
@@ -268,7 +342,17 @@ export async function POST(request: Request) {
   const access = await guard(true)
   if (access instanceof NextResponse) return access
 
-  const body = (await request.json().catch(() => null)) as { action?: string; classIds?: unknown; surveyId?: unknown } | null
+  const body = (await request.json().catch(() => null)) as {
+    action?: string
+    classIds?: unknown
+    surveyId?: unknown
+    to?: unknown
+    subject?: unknown
+    message?: unknown
+    includeContacts?: unknown
+    copy?: unknown
+  } | null
+  if (body?.action === 'college') return sendToCollege(body, access)
   if (body?.action !== 'send') return fail('Action inconnue.')
 
   const wanted = Array.isArray(body.classIds) ? body.classIds.map(String).filter(Boolean) : []
@@ -282,6 +366,7 @@ export async function POST(request: Request) {
 
     const classes = (await loadClasses(admin, year.id)).filter((c) => wanted.includes(c.id))
     const delegates = await loadDelegates(admin, classes.map((c) => c.id))
+    const councils = (await loadCouncils(admin, classes.map((c) => c.id))).map
 
     let survey: { id: string; title: string; questions: Question[] } | null = null
     const surveyId = String(body.surveyId || '')
@@ -353,6 +438,7 @@ export async function POST(request: Request) {
             appUrl: APP_URL,
             synthesis,
             college,
+            council: labelOf(councils, cls.id),
             schoolYear: year.label,
           }),
         })),
@@ -405,6 +491,85 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ ok: failed.length === 0, sent, failed, skipped })
+  } catch (error) {
+    return handle(error, 'Envoi impossible.')
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Liste des parents aux conseils → collège                            */
+/* ------------------------------------------------------------------ */
+
+async function sendToCollege(body: Record<string, unknown>, access: OfficeAccess) {
+  const to = [...new Set((Array.isArray(body.to) ? body.to : []).map((v) => String(v || '').trim().toLowerCase()).filter(Boolean))]
+  if (to.length === 0) return fail('Indique au moins une adresse e-mail du collège.')
+  if (to.length > 5) return fail('5 adresses au maximum.')
+  const bad = to.find((email) => !EMAIL_PATTERN.test(email))
+  if (bad) return fail(`Adresse non valable : ${bad}`)
+
+  const subject = String(body.subject || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (!subject) return fail('L’objet est vide.')
+  const message = String(body.message || '').replace(/\r\n/g, '\n').trim().slice(0, 4000)
+  const includeContacts = Boolean(body.includeContacts)
+  const copy = body.copy !== false
+
+  if (!isEmailConfigured()) return fail('L’envoi d’e-mails n’est pas encore configuré (clé Resend dans Vercel).', 409)
+
+  try {
+    const admin = createAdminClient()
+    const year = await activeYear(admin)
+    if (!year) return fail('Aucune année scolaire active.', 409)
+
+    const classes = await loadClasses(admin, year.id)
+    const delegates = await loadDelegates(admin, classes.map((c) => c.id))
+    const councils = (await loadCouncils(admin, classes.map((c) => c.id))).map
+    const rows = classes.map((c) => ({
+      className: c.name,
+      council: labelOf(councils, c.id),
+      parents: delegates
+        .filter((d) => d.class_id === c.id)
+        .map((d) => ({ name: d.name, email: d.email, phone: d.phone })),
+    }))
+
+    if (!rows.some((r) => r.parents.length)) {
+      return fail('Aucun parent n’est encore noté pour les conseils : ajoute-les d’abord.')
+    }
+
+    const recipients = copy && !to.includes(REPLY_TO) ? [...to, REPLY_TO] : to
+    const remaining = Math.max(0, DAILY_LIMIT - (await sentToday(admin)))
+    if (recipients.length > remaining) {
+      return fail(`Il ne reste que ${remaining} e-mail(s) pour aujourd’hui (limite ${DAILY_LIMIT} par jour). Réessaie demain.`, 429)
+    }
+
+    const email = collegeEmail({ subject, message, rows, includeContacts, schoolYear: year.label })
+    const results = await sendBatch(recipients.map((address) => ({ to: address, ...email })))
+
+    const failed = recipients
+      .map((address, i) => ({ to: address, error: results[i] }))
+      .filter((r): r is { to: string; error: string } => Boolean(r.error))
+    const sent = recipients.filter((_, i) => !results[i])
+
+    if (sent.length) {
+      // On compte ces e-mails dans le quota du jour et on mémorise les adresses du collège.
+      await admin.from('gipe_survey_sends').insert({
+        survey_id: null,
+        class_id: null,
+        recipients: sent.join(', '),
+        recipient_count: sent.length,
+        responses: 0,
+        sent_by: access.positionName || access.email || null,
+      })
+      const { error: saveError } = await admin.from('gipe_private_settings').upsert({
+        key: COLLEGE_KEY,
+        value: { to, lastSentAt: new Date().toISOString(), includeContacts },
+        updated_at: new Date().toISOString(),
+      })
+      if (saveError) console.error('Adresses du collège non mémorisées :', saveError.message)
+
+      await logActivity('Classes', `a envoyé au collège la liste des parents aux conseils (${to.join(', ')})`, access)
+    }
+
+    return NextResponse.json({ ok: failed.length === 0, sent, failed })
   } catch (error) {
     return handle(error, 'Envoi impossible.')
   }

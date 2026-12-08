@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Mail, Pencil, Send, Users, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, Mail, Pencil, School, Send, Users, X } from 'lucide-react';
+import { councilLabel } from '@/lib/survey';
 
 /*
  * « Gérer les classes » → Parents qui vont aux conseils de classe
@@ -16,6 +17,7 @@ type ClassRow = {
   id: string;
   name: string;
   hasCode: boolean;
+  council: { date: string | null; time: string | null };
   delegates: Delegate[];
   volunteers: Volunteer[];
   lastSend: { at: string; to: string; responses: number; by: string | null } | null;
@@ -25,7 +27,9 @@ type Data = {
   schoolYear: string | null;
   appUrl: string;
   emailReady: boolean;
+  councilsReady: boolean;
   quota: { limit: number; remaining: number };
+  college: { to: string[]; lastSentAt: string | null; includeContacts: boolean; ready: boolean; defaultMessage: string };
   surveys: Survey[];
   classes: ClassRow[];
 };
@@ -61,12 +65,25 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
 
   const [editing, setEditing] = useState<ClassRow | null>(null);
   const [draft, setDraft] = useState<Delegate[]>([]);
+  const [councilDate, setCouncilDate] = useState('');
+  const [councilTime, setCouncilTime] = useState('');
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState('');
 
   const [confirm, setConfirm] = useState<ClassRow[] | null>(null);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SendResult | null>(null);
+
+  // Envoi de la liste au collège
+  const [collegeOpen, setCollegeOpen] = useState(false);
+  const [collegeTo, setCollegeTo] = useState('');
+  const [collegeSubject, setCollegeSubject] = useState('');
+  const [collegeMessage, setCollegeMessage] = useState('');
+  const [collegeContacts, setCollegeContacts] = useState(false);
+  const [collegeCopy, setCollegeCopy] = useState(true);
+  const [collegeSending, setCollegeSending] = useState(false);
+  const [collegeError, setCollegeError] = useState('');
+  const [collegeDone, setCollegeDone] = useState('');
 
   async function load(keepSurvey = true) {
     setLoading(true);
@@ -99,6 +116,8 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
   function openEdit(cls: ClassRow) {
     setEditError('');
     setEditing(cls);
+    setCouncilDate(cls.council?.date || '');
+    setCouncilTime(cls.council?.time || '');
     setDraft(
       [1, 2].map((position) => {
         const existing = cls.delegates.find((d) => d.position === position);
@@ -125,11 +144,11 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
       const response = await fetch('/api/configuration/delegues', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ classId: editing.id, delegates: draft }),
+        body: JSON.stringify({ classId: editing.id, delegates: draft, councilDate, councilTime }),
       });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json?.error || 'Enregistrement impossible.');
-      setNotice(`Parents du conseil de ${editing.name} enregistrés.`);
+      setNotice(`Conseil de ${editing.name} enregistré.`);
       setEditing(null);
       await load();
     } catch (e) {
@@ -164,6 +183,50 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
     }
   }
 
+  function openCollege() {
+    if (!data) return;
+    setCollegeTo(data.college.to.join(', '));
+    setCollegeSubject(`Parents d’élèves aux conseils de classe – ${data.schoolYear || ''}`.trim());
+    setCollegeMessage(data.college.defaultMessage);
+    setCollegeContacts(data.college.includeContacts);
+    setCollegeCopy(true);
+    setCollegeError('');
+    setCollegeDone('');
+    setCollegeOpen(true);
+  }
+
+  async function sendCollege() {
+    setCollegeSending(true);
+    setCollegeError('');
+    try {
+      const response = await fetch('/api/configuration/delegues', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'college',
+          to: collegeTo.split(/[\s,;]+/).filter(Boolean),
+          subject: collegeSubject,
+          message: collegeMessage,
+          includeContacts: collegeContacts,
+          copy: collegeCopy,
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json?.error || 'Envoi impossible.');
+      if (json.failed?.length) {
+        setCollegeError(json.failed.map((f: { to: string; error: string }) => `${f.to} : ${f.error}`).join(' — '));
+      }
+      if (json.sent?.length) setCollegeDone(`Liste envoyée à ${json.sent.join(', ')}.`);
+      await load();
+    } catch (e) {
+      setCollegeError(e instanceof Error ? e.message : 'Envoi impossible.');
+    } finally {
+      setCollegeSending(false);
+    }
+  }
+
+  const withoutParent = (data?.classes || []).filter((c) => c.delegates.length === 0);
+
   const confirmEmails = (confirm || []).reduce((sum, c) => sum + withEmail(c).length, 0);
 
   return (
@@ -182,6 +245,16 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
 
         {canEdit && (
           <div className="cd-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={loading || !data?.emailReady || !(data?.classes || []).some((c) => c.delegates.length)}
+              onClick={openCollege}
+              title="Envoyer au collège la liste des parents qui vont à chaque conseil"
+            >
+              <School size={14} />
+              Envoyer la liste au collège
+            </button>
             <button
               type="button"
               className="btn btn-primary"
@@ -212,6 +285,13 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
           <AlertTriangle size={17} />
           <div>L’envoi d’e-mails n’est pas configuré (clé Resend dans Vercel) : tu peux noter les parents, mais pas encore leur écrire.</div>
         </div>
+      )}
+
+      {data?.college.lastSentAt && (
+        <p className="cd-muted cd-small" style={{ margin: '0 0 12px' }}>
+          <School size={12} style={{ verticalAlign: '-2px' }} /> Liste envoyée au collège le {dateTime(data.college.lastSentAt)} (
+          {data.college.to.join(', ')}).
+        </p>
       )}
 
       {data && (
@@ -264,6 +344,13 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
                 </div>
 
                 <div className="cd-people">
+                  {councilLabel(cls.council?.date, cls.council?.time) ? (
+                    <div className="cd-date">
+                      <CalendarDays size={13} /> {councilLabel(cls.council.date, cls.council.time)}
+                    </div>
+                  ) : (
+                    <div className="cd-muted cd-small">Date du conseil non notée</div>
+                  )}
                   {cls.delegates.length === 0 ? (
                     <span className="cd-muted">Aucun parent noté</span>
                   ) : (
@@ -292,7 +379,7 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
                   <div className="cd-buttons">
                     <button type="button" className="btn" onClick={() => openEdit(cls)}>
                       <Pencil size={14} />
-                      Parents
+                      Date et parents
                     </button>
                     <button
                       type="button"
@@ -322,6 +409,28 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
                 <X size={18} />
               </button>
             </div>
+
+            <fieldset className="cd-fieldset">
+              <legend>Date du conseil</legend>
+              {!data?.councilsReady && (
+                <p className="cd-error" style={{ margin: '0 0 8px' }}>Lance d’abord migration_questionnaire_v3.sql dans Supabase.</p>
+              )}
+              <div className="cd-grid cd-grid-2">
+                <div>
+                  <label className="cd-label">Date</label>
+                  <input className="input" type="date" value={councilDate} onChange={(e) => setCouncilDate(e.target.value)} />
+                </div>
+                <div>
+                  <label className="cd-label">Heure</label>
+                  <input className="input" type="time" value={councilTime} onChange={(e) => setCouncilTime(e.target.value)} />
+                </div>
+              </div>
+              <p className="cd-muted cd-small" style={{ margin: '6px 0 0' }}>
+                {councilLabel(councilDate, councilTime)
+                  ? `Les parents liront : « Le conseil de classe aura lieu le ${councilLabel(councilDate, councilTime)}. »`
+                  : 'Facultatif. Elle apparaîtra dans l’e-mail aux parents et dans la liste envoyée au collège.'}
+              </p>
+            </fieldset>
 
             {draft.map((d) => (
               <fieldset key={d.position} className="cd-fieldset">
@@ -373,6 +482,121 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
               <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>
                 {saving ? 'Enregistrement…' : 'Enregistrer'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fenêtre : liste au collège */}
+      {collegeOpen && data && (
+        <div className="cd-overlay" role="dialog" aria-modal="true">
+          <div className="cd-modal cd-modal-wide">
+            <div className="cd-modal-head">
+              <h2>Envoyer la liste au collège</h2>
+              <button type="button" className="cd-close" onClick={() => setCollegeOpen(false)} aria-label="Fermer" disabled={collegeSending}>
+                <X size={18} />
+              </button>
+            </div>
+
+            {!data.college.ready && (
+              <div className="cd-error">Lance d’abord migration_questionnaire_v3.sql dans Supabase pour que les adresses du collège soient mémorisées.</div>
+            )}
+
+            <label className="cd-label">Adresse(s) e-mail du collège (séparées par une virgule)</label>
+            <input
+              className="input"
+              value={collegeTo}
+              placeholder="Ex. : secretariat@college… , direction@college…"
+              onChange={(e) => setCollegeTo(e.target.value)}
+            />
+            <p className="cd-muted cd-small" style={{ margin: '4px 0 0' }}>Mémorisées pour la prochaine fois.</p>
+
+            <label className="cd-label">Objet</label>
+            <input className="input" value={collegeSubject} maxLength={200} onChange={(e) => setCollegeSubject(e.target.value)} />
+
+            <label className="cd-label">Message</label>
+            <textarea className="input cd-textarea" rows={7} value={collegeMessage} onChange={(e) => setCollegeMessage(e.target.value)} />
+
+            <div className="cd-checks">
+              <label>
+                <input type="checkbox" checked={collegeContacts} onChange={(e) => setCollegeContacts(e.target.checked)} />
+                Ajouter l’e-mail et le téléphone des parents
+              </label>
+              <label>
+                <input type="checkbox" checked={collegeCopy} onChange={(e) => setCollegeCopy(e.target.checked)} />
+                Copie au GIPE (contact@gipevillemandeur.com)
+              </label>
+            </div>
+
+            <label className="cd-label">Aperçu du tableau envoyé</label>
+            <div className="cd-preview">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Classe</th>
+                    {data.classes.some((c) => c.council?.date) && <th>Date du conseil</th>}
+                    <th>Parent(s) au conseil</th>
+                    {collegeContacts && <th>Contact</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.classes.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <strong>{c.name}</strong>
+                      </td>
+                      {data.classes.some((x) => x.council?.date) && (
+                        <td className="cd-small">{councilLabel(c.council?.date, c.council?.time) || '—'}</td>
+                      )}
+                      <td>
+                        {c.delegates.length ? (
+                          c.delegates.map((d) => <div key={d.position}>{d.name}</div>)
+                        ) : (
+                          <span className="cd-muted">Aucun parent du GIPE</span>
+                        )}
+                      </td>
+                      {collegeContacts && (
+                        <td className="cd-small">
+                          {c.delegates.map((d) => (
+                            <div key={d.position}>{[d.email, d.phone].filter(Boolean).join(' · ') || '—'}</div>
+                          ))}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {withoutParent.length > 0 && (
+              <p className="cd-warn" style={{ marginTop: 8 }}>
+                <AlertTriangle size={13} /> {withoutParent.length} classe{withoutParent.length > 1 ? 's' : ''} sans parent :{' '}
+                {withoutParent.map((c) => c.name).join(', ')}
+              </p>
+            )}
+
+            {collegeError && <div className="cd-error">{collegeError}</div>}
+            {collegeDone && (
+              <div className="notice" style={{ marginTop: 10 }}>
+                <Check size={17} />
+                <div>{collegeDone}</div>
+              </div>
+            )}
+
+            <div className="cd-modal-actions">
+              <button type="button" className="btn" onClick={() => setCollegeOpen(false)} disabled={collegeSending}>
+                {collegeDone ? 'Fermer' : 'Annuler'}
+              </button>
+              {!collegeDone && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={sendCollege}
+                  disabled={collegeSending || !collegeTo.trim() || !collegeSubject.trim()}
+                >
+                  <Send size={14} />
+                  {collegeSending ? 'Envoi…' : 'Envoyer au collège'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -617,6 +841,62 @@ export default function ConseilDelegues({ canEdit, refreshKey }: { canEdit: bool
           background: #fdecec;
           color: #b91c1c;
           font-size: 14px;
+        }
+        .cd-date {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 13px;
+          font-weight: 700;
+          color: #1e4fa3;
+        }
+        .cd-grid-2 {
+          grid-template-columns: 1fr 1fr !important;
+        }
+        .cd-modal-wide {
+          width: min(760px, 100%);
+        }
+        .cd-textarea {
+          width: 100%;
+          box-sizing: border-box;
+          resize: vertical;
+          font-family: inherit;
+          line-height: 1.45;
+        }
+        .cd-checks {
+          display: grid;
+          gap: 6px;
+          margin-top: 12px;
+          font-size: 14px;
+        }
+        .cd-checks label {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+          cursor: pointer;
+        }
+        .cd-preview {
+          max-height: 280px;
+          overflow: auto;
+          border: 1px solid var(--gipe-line);
+          border-radius: 10px;
+        }
+        .cd-preview table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 13px;
+        }
+        .cd-preview th,
+        .cd-preview td {
+          text-align: left;
+          padding: 6px 9px;
+          border-bottom: 1px solid #f1e8e0;
+          vertical-align: top;
+        }
+        .cd-preview th {
+          background: #faf5f0;
+          position: sticky;
+          top: 0;
         }
         .cd-recap {
           margin: 8px 0 10px;
